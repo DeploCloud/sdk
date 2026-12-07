@@ -19,7 +19,7 @@ const under = (dir: string) =>
 const userPermission = z.strictObject({
   name: z.string().regex(/^ext\.[a-z0-9-]+\.[a-z0-9_]+$/),
   label: z.string().min(1).max(120),
-  reach: z.enum(["risorsa", "team", "istanza"]),
+  reach: z.enum(["resource", "team", "instance"]),
   defaults: z.strictObject({
     owner: z.boolean(),
     member: z.boolean(),

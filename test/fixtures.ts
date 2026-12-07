@@ -24,7 +24,7 @@ export const uptime = (): ManifestInput => ({
     {
       name: "ext.uptime.add_check",
       label: "Add a check to an app",
-      reach: "risorsa",
+      reach: "resource",
       defaults: { owner: true, member: true, viewer: false },
     },
     {
