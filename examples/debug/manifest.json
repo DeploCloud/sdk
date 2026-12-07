@@ -1,0 +1,168 @@
+{
+  "schemaVersion": 1,
+  "slug": "debug",
+  "name": "Debug",
+  "description": "Exercises every part of the SDK against a Deplo instance. For development only: it asks for every action.",
+  "version": "0.1.0",
+  "author": {
+    "name": "DeploCloud",
+    "url": "https://deplo.build"
+  },
+  "license": "MIT",
+  "compat": {
+    "apiVersion": "v1",
+    "deploMin": "0.9.0",
+    "deploMax": null
+  },
+  "permissions": [
+    "apps.list",
+    "apps.read",
+    "apps.create",
+    "apps.deploy",
+    "apps.redeploy",
+    "apps.deploy.cancel",
+    "apps.rollback",
+    "apps.start",
+    "apps.stop",
+    "apps.restart",
+    "apps.configure",
+    "apps.delete",
+    "apps.move",
+    "apps.console",
+    "apps.previews.manage",
+    "apps.crons.manage",
+    "apps.security.ignore",
+    "domains.read",
+    "domains.write",
+    "domains.delete",
+    "apps.basic_auth.write",
+    "apps.env.read",
+    "apps.env.write",
+    "apps.env.delete",
+    "secrets.reveal",
+    "databases.list",
+    "databases.read",
+    "databases.create",
+    "databases.configure",
+    "databases.start",
+    "databases.stop",
+    "databases.restart",
+    "databases.delete",
+    "databases.console",
+    "backups.read",
+    "backups.run",
+    "backups.schedule.write",
+    "backups.restore",
+    "backups.delete",
+    "folders.create",
+    "folders.organize",
+    "folders.delete",
+    "projects.create",
+    "projects.organize",
+    "projects.delete",
+    "environments.manage",
+    "logs.read",
+    "metrics.read",
+    "monitoring.manage",
+    "activity.read",
+    "team.read",
+    "members.read",
+    "notifications.manage",
+    "registries.manage",
+    "servers.read",
+    "storage.read",
+    "storage.write",
+    "cron",
+    "ui.toast",
+    "net.fetch: example.com",
+    "net.fetch.configurable: endpoint",
+    "events.subscribe: deployment.succeeded",
+    "ui.slot: app.sidebar"
+  ],
+  "user_permissions": [
+    {
+      "name": "ext.debug.inspect_app",
+      "label": "Inspect one app",
+      "reach": "resource",
+      "defaults": {
+        "owner": true,
+        "member": true,
+        "viewer": true
+      }
+    },
+    {
+      "name": "ext.debug.run_all",
+      "label": "Run every read probe",
+      "reach": "team",
+      "defaults": {
+        "owner": true,
+        "member": true,
+        "viewer": false
+      }
+    },
+    {
+      "name": "ext.debug.call_any",
+      "label": "Call any action by name",
+      "reach": "instance",
+      "defaults": {
+        "owner": false,
+        "member": false,
+        "viewer": false
+      }
+    }
+  ],
+  "actions": {
+    "debug.inspect_app": "ext.debug.inspect_app",
+    "debug.run_all": "ext.debug.run_all",
+    "debug.call": "ext.debug.call_any",
+    "debug.restart_app": "control_apps"
+  },
+  "settings": {
+    "label": {
+      "type": "string",
+      "label": "Label shown on the probes page"
+    },
+    "token": {
+      "type": "secret",
+      "label": "A secret, to see it masked"
+    },
+    "endpoint": {
+      "type": "url",
+      "label": "Configurable outbound destination"
+    }
+  },
+  "schedules": [
+    {
+      "id": "tick",
+      "cron": "*/5 * * * *"
+    }
+  ],
+  "ui": {
+    "entry": "dist/index.mjs",
+    "styles": "dist/style.css",
+    "icon": "static/icon.svg",
+    "pages": [
+      {
+        "path": "/",
+        "title": "Probes"
+      },
+      {
+        "path": "/call",
+        "title": "Call an action"
+      },
+      {
+        "path": "/context",
+        "title": "Context and theme"
+      }
+    ]
+  },
+  "worker": {
+    "entry": "worker/index.mjs",
+    "runtime": "quickjs",
+    "timeoutMs": 10000,
+    "memoryLimitMb": 32
+  },
+  "storage": {
+    "quotaMb": 1
+  }
+}
