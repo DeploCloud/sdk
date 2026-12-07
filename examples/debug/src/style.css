@@ -1,0 +1,38 @@
+body {
+  margin: 0;
+  padding: 16px;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  background: var(--background);
+  color: var(--foreground);
+}
+
+button {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border: 0;
+  border-radius: var(--radius);
+  padding: 6px 12px;
+}
+
+table {
+  border-collapse: collapse;
+  margin: 12px 0;
+}
+
+td {
+  border-bottom: 1px solid var(--border);
+  padding: 4px 8px;
+}
+
+tr.fail td:nth-child(2) {
+  color: var(--destructive);
+}
+
+label {
+  display: block;
+  margin: 8px 0;
+}
+
+pre {
+  white-space: pre-wrap;
+}

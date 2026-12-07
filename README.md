@@ -97,6 +97,12 @@ The checks run in Deplo's order and stop at the first failure: sizes, paths, che
 `static/` files, static analysis (`eval`, `new Function`, remote imports). Slot and event names are
 checked for shape only; Deplo checks that they exist.
 
+## Debug extension
+
+`examples/debug` asks for every action and exercises every part of the SDK: a page that runs the read
+probes, calls any action and shows the theme, and a worker with a schedule, an event and four functions.
+Each probe also checks Deplo's answer against the `v1` contract. Development only, never on a real team.
+
 ## For Deplo itself
 
 `@deplocloud/sdk/manifest` exports the manifest schema, `parseManifest`, `checkPackage` and the
