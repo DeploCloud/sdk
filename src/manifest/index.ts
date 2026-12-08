@@ -7,6 +7,7 @@ export {
   type ActionName,
   DEPLO_CAPABILITIES,
   EXTENSION_PERMISSIONS,
+  NEVER_GRANTED,
   PARAMETRIZED_PERMISSIONS,
   parsePermission,
 } from "../v1/catalog.js";

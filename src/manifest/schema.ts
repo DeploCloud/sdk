@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { DEPLO_CAPABILITIES, parsePermission } from "../v1/catalog.js";
+import { DEPLO_CAPABILITIES, NEVER_GRANTED, parsePermission } from "../v1/catalog.js";
 
 export const SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
@@ -117,9 +117,11 @@ export const manifestSchema = z
       if (own.has(u.name)) issue("declared twice", ["user_permissions", i, "name"]);
       own.add(u.name);
     });
-    const capabilities = new Set<string>(DEPLO_CAPABILITIES);
+    const never = new Set<string>(NEVER_GRANTED);
+    const capabilities = new Set<string>(DEPLO_CAPABILITIES.filter((c) => !never.has(c)));
     for (const [fn, perm] of Object.entries(m.actions ?? {})) {
-      if (!own.has(perm) && !capabilities.has(perm))
+      if (never.has(perm)) issue(`"${perm}" is never granted to an extension`, ["actions", fn]);
+      else if (!own.has(perm) && !capabilities.has(perm))
         issue(`"${perm}" is neither a declared user permission nor a Deplo capability`, [
           "actions",
           fn,
