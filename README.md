@@ -25,7 +25,7 @@ src/worker.ts     the worker, bundled to worker/index.mjs
 src/ui.ts         the page, bundled to dist/index.mjs
 src/style.css     copied to dist/style.css when the manifest declares ui.styles
 static/           icons, images, fonts, translations (png, webp, jpg, svg, woff2, json)
-migrations/       declarative schema for the extension's own tables
+db/               declarative schema of the extension's own tables (format not fixed yet)
 ```
 
 ## The worker

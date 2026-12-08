@@ -45,6 +45,7 @@ test("a file changed after hashing fails the checksums", () => {
 test("a file outside the allowed layout fails the paths", () => {
   expect(stepOf(zipSync({ "../evil.js": enc("x") }))).toBe("paths");
   expect(stepOf(zipSync({ "src/worker.ts": enc("x") }))).toBe("paths");
+  expect(stepOf(zipSync({ "migrations/001.sql": enc("x") }))).toBe("paths");
 });
 
 test("a zip bomb is refused before inflating", () => {
@@ -70,4 +71,8 @@ test("a declared entry that is missing fails the manifest", () => {
   files.delete("dist/style.css");
   files.set("checksums.sha256", enc(checksumsFile(files)));
   expect(stepOf(writeDepx(files))).toBe("manifest");
+});
+
+test("db/ is part of the package layout", () => {
+  expect(stepOf(writeDepx(pkg({ "db/schema.json": "{}" })))).toBe("ok");
 });
