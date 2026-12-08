@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { manifestSchema, schemaName } from "../src/manifest/schema.js";
+import { NEVER_GRANTED } from "../src/v1/catalog.js";
 import { uptime } from "./fixtures.js";
 
 const errors = (m: unknown) => {
@@ -56,4 +57,12 @@ test("a configurable destination needs a url setting", () => {
 
 test("derives the Postgres schema name", () => {
   expect(schemaName("uptime-monitor")).toBe("ext_uptime_monitor");
+});
+
+test("rejects a function guarded by a capability never granted to extensions", () => {
+  for (const cap of NEVER_GRANTED)
+    expect(errors({ ...uptime(), actions: { "uptime.x": cap } })).toEqual([
+      `"${cap}" is never granted to an extension`,
+    ]);
+  expect(errors({ ...uptime(), actions: { "uptime.x": "manage_monitoring" } })).toEqual([]);
 });

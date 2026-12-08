@@ -120,6 +120,19 @@ export const DEPLO_CAPABILITIES = [
   "delete_team",
 ] as const;
 
+// Never usable by an extension, not even as the permission of a function (extension-permissions.md section 4).
+export const NEVER_GRANTED = [
+  "manage_members",
+  "manage_roles",
+  "manage_team",
+  "delete_team",
+  "manage_tokens",
+  "manage_mcp",
+  "manage_git",
+  "manage_backup_destinations",
+  "move_databases",
+] as const satisfies readonly (typeof DEPLO_CAPABILITIES)[number][];
+
 const PLAIN = new Set<string>([...ACTIONS, ...EXTENSION_PERMISSIONS]);
 const ARG = /^[A-Za-z0-9._:/*-]+$/;
 
