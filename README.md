@@ -115,6 +115,11 @@ bun install
 bun run lint && bun run typecheck && bun run test
 ```
 
+## Releasing
+
+Bump `version` in `package.json` in a `chore(release): x.y.z` PR. Once it is merged, the `Release`
+workflow publishes to npm through trusted publishing, with provenance; nobody publishes by hand.
+
 ## License
 
 MIT
