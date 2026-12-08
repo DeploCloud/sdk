@@ -58,7 +58,7 @@ export interface BuildResult extends CheckResult {
   fileName: string;
 }
 
-// Sources by convention: src/worker.ts, src/ui.ts, src/style.css; static/ and migrations/ as they are.
+// Sources by convention: src/worker.ts, src/ui.ts, src/style.css; static/ and db/ as they are.
 export async function buildProject(root: string): Promise<BuildResult> {
   const manifestText = readFileSync(join(root, "manifest.json"));
   const m = parseManifest(JSON.parse(new TextDecoder().decode(manifestText)));
@@ -73,7 +73,7 @@ export async function buildProject(root: string): Promise<BuildResult> {
     if (m.ui.styles) files.set(m.ui.styles, readFileSync(join(root, "src/style.css")));
   }
   copyDir(root, "static", files);
-  copyDir(root, "migrations", files);
+  copyDir(root, "db", files);
   files.set("checksums.sha256", new TextEncoder().encode(checksumsFile(files)));
 
   const zip = writeDepx(files);
