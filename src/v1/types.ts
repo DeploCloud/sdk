@@ -147,6 +147,7 @@ export interface TypedActions {
     input: { name: string; ownerUserId: string; quota: Quota; ceiling: string[] };
     output: { teamId: string };
   };
+  // CONFLICT, with the reason, when the team already uses more or its servers have no room.
   "teams.quota.write": { input: { teamId: string; quota: Quota }; output: { teamId: string } };
   "apps.provision_template": {
     input: {
@@ -164,6 +165,7 @@ export interface TypedActions {
     // url: the address Deplo computed for the App, known before the deploy ends.
     output: { appId: string; environmentId: string | null; jobId: string; url: string | null };
   };
+  // CONFLICT, with the reason, when the App already uses more or its server has no room.
   "apps.limits.write": { input: { appId: string; limits: AppLimits }; output: { appId: string } };
   "jobs.read": { input: { jobId: string }; output: JobState };
   "services.read": {
@@ -180,12 +182,13 @@ export interface TypedActions {
   "services.cancel_termination": { input: ServiceTarget; output: { state: ServiceState } };
   // CONFLICT, with the reason, when no server has room.
   "placement.pick": { input: Resources; output: { serverId: string } };
+  // An App holds one address: a new one replaces it, and a dedicated one it held returns to the pool.
   "ip.assign": {
     input: { target: ServiceTarget; kind: IpKind; serverId: string };
     output: { address: string };
   };
   "ip.release": { input: { address: string }; output: { released: true } };
-  "ip.pool.read": { input: Page & { serverId?: string }; output: IpAddress[] };
+  "ip.pool.read": { input: Page & { serverId?: string; teamId?: string }; output: IpAddress[] };
   "ip.pool.write": {
     input: { address: string; pool: IpAddress["pool"] };
     output: IpAddress;
