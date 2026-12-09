@@ -20,12 +20,13 @@ npx deplo-ext build                     # writes my-extension-0.1.0.depx
 ## Project layout
 
 ```text
-manifest.json     identity, permissions, functions, settings, schedules
-src/worker.ts     the worker, bundled to worker/index.mjs
-src/ui.ts         the page, bundled to dist/index.mjs
-src/style.css     copied to dist/style.css when the manifest declares ui.styles
-static/           icons, images, fonts, translations (png, webp, jpg, svg, woff2, json)
-db/               declarative schema of the extension's own tables (format not fixed yet)
+manifest.json         identity, permissions, functions, routes, pages, settings, schedules
+src/worker.ts         the worker, bundled to worker/index.mjs
+src/ui.ts             the page, bundled to dist/index.mjs
+src/style.css         copied to dist/style.css when the manifest declares ui.styles
+static/               icons, images, fonts (png, webp, jpg, svg, woff2, json)
+locales/<lang>.json   the manifest's strings and { "messages": { ... } }; English is the source
+db/schema.json        the extension's own tables; Deplo runs the DDL
 ```
 
 ## The worker
@@ -33,7 +34,15 @@ db/               declarative schema of the extension's own tables (format not f
 ```ts
 import { defineWorker, deplo } from "@deplocloud/sdk";
 
+const notes = deplo.db.table<{ id: string; text: string }>("notes");
+
 export default defineWorker({
+  functions: {
+    "notes.list": () => notes.select({ orderBy: [["id", "desc"]], limit: 50 }),
+  },
+  routes: {
+    "GET /v1/ping": async () => ({ status: 200, body: { ok: true } }),
+  },
   onSchedule: {
     async check() {
       for (const app of await deplo.apps.list()) {
@@ -44,11 +53,26 @@ export default defineWorker({
 });
 ```
 
-- **Handlers:** `onSchedule` (one per `schedules[].id`), `onEvent`, and `functions` (one per key of
-  `actions`). A function triggered by a person receives the user and the active team; a cron or an
-  event never does.
-- **Runtime:** the worker runs in QuickJS compiled to WebAssembly, without Node, the network or npm at
-  runtime. `deplo-ext build` bundles everything and lowers it to **ES2020**.
+- **Handlers:** `functions` (one per key of `actions`; the only thing a page can call), `routes`
+  (one per `routes[]`, keyed `"METHOD /path"`), `continuations`, `onSchedule` (one per
+  `schedules[].id`) and `onEvent`. Only a function carries a person (`user`, `teamId`, `locale`);
+  a cron, an event or a request never does.
+- **Runtime:** QuickJS compiled to WebAssembly: no Node, no network, no `crypto`, no `Intl`.
+  `deplo-ext build` bundles everything and lowers it to **ES2020**. What the runtime lacks is a host
+  call: `deplo.crypto.random|sha256|hmacSha256`, `deplo.fetch`, `deplo.messages(locale)`,
+  `deplo.instance()` (name, brand, URL, default language) and `deplo.settings()`.
+- **Storage:** `deplo.db.table(name)` with `select`, `first`, `count`, `insert`, `update`, `delete`
+  (`where` takes values, `null`, `ne`, `in`, `gt`/`gte`/`lt`/`lte`, `contains` and `or`) and `deplo.db.batch`
+  for all or nothing. Tables live in `ext_<slug>`; a `secret` column is sealed by Deplo.
+- **Inbound HTTP:** a route answers under `/api/ext/<slug><path>`. `auth.bearer: "table.column"`
+  makes Deplo check `sha256(bearer)` against that column and hand the row id as `ctx.auth`; the
+  worker never sees the key. A long job answers with `waitFor(jobId, { timeoutMs, continuation })`:
+  Deplo holds the request (at most 15 minutes) and calls the continuation when the job settles.
+- **Outbound HTTP:** `net.fetch:<host>` for a fixed host, `net.fetch.configurable:<setting>` for a
+  URL setting, and `net.fetch.approved:<purpose>` for an address a person approves in a native
+  dialog (`ui.requestDestination`).
+- **Text:** `translator(messages)` and `format(text, params)` speak ICU plurals
+  (`{n, plural, one {# app} other {# apps}}`), for emails and anything the worker writes.
 - **Calls:** every action goes through `globalThis.__deplo.call`, which the Extension Host provides.
   Deplo checks each call against the manifest and the person's permissions: the SDK only adds types.
 
@@ -58,17 +82,26 @@ export default defineWorker({
 import { defineUI } from "@deplocloud/sdk/ui";
 
 defineUI({
-  async mount(root, { deplo }) {
-    const apps = await deplo.apps.list();
-    root.textContent = `${apps.length} apps`;
+  async mount(root, ui) {
+    const notes = await ui.fn<{ text: string }[]>("notes.list");
+    root.textContent = ui.t("notes.count", { n: notes.length });
   },
 });
 ```
 
-The page runs in a sandboxed iframe. It talks to the Deplo panel over a `MessagePort`; the panel
-holds the session token, the page never sees it. The panel's theme arrives as CSS variables with the
-same names as Deplo's own (`--background`, `--foreground`, `--primary`, `--border`, `--radius` and the rest),
-and updates on its own when the user switches light and dark.
+- **Pages call functions only** (`ui.fn`), never Deplo's actions: the function is where the
+  extension checks its input, and the manifest maps each one to the permission it needs.
+- **The frame:** a sandboxed iframe (`FRAME_SANDBOX`: scripts and forms) under `frameCsp(assets)`,
+  which allows the extension's own files and nothing else; `form-action 'none'` lets a form fire
+  `submit` without sending anything anywhere. The Shell holds the session; the page never sees it.
+- **What the Shell does for the page** (protocol v2): native `confirm`, `copy`, `download`,
+  `openExternal`, `toast`, `navigate` and `onRoute` (the path is the panel's URL), `resize` (the frame
+  is as tall as its content), `requestDestination`, and `can(permission)`, which is cosmetic:
+  Deplo decides every call.
+- **What it hands over:** `locale` and `t` (messages already merged over English), `brand` (the
+  white-label name and logo), `user`, `area` and `teamId`. The theme arrives as CSS variables with
+  Deplo's own names (`--background`, `--foreground`, `--primary`, `--border`, `--radius` and the
+  rest) and follows light and dark on its own.
 
 ## The v1 actions
 
@@ -78,12 +111,33 @@ and updates on its own when the user switches light and dark.
 | `apps.read` | `appId` | `App & { latestDeployment }` |
 | `apps.restart` | `appId` | `{ accepted: true }` as soon as the restart starts |
 | `logs.read` | `appId`, `lines?` (1-500, default 200), `container?` | `{ container, lines, truncated }` |
+| `templates.list` | | `Template[]`, the catalog the New App funnel shows |
 
 - `App.status` is one of `running`, `stopped`, `deploying`, `busy`, `error`.
-- Every other action of the catalog is callable with `deplo.call(name, input)` and gets its types in a
-  later `0.x` release.
+- **Instance actions** (`users.*`, `teams.*`, `apps.provision_template`, `apps.limits.write`,
+  `services.*`, `placement.pick`, `ip.*`, `servers.capacity.read`, `usage.read`, `abuse.lookup`,
+  `email.send`, `jobs.read`) are typed too, and only an extension with a `profile` may hold them:
+  a DeploCloud extension the instance profile preinstalls.
+- Every other action of the catalog is callable with `deplo.call(name, input)`.
 - Errors are `DeploError` with a stable `code`: `NOT_FOUND`, `FORBIDDEN`, `BAD_INPUT`, `CONFLICT`,
-  `RATE_LIMITED`, `UNAVAILABLE`, `TIMEOUT`, `INTERNAL`.
+  `RATE_LIMITED`, `UNAVAILABLE`, `TIMEOUT`, `INTERNAL`; `HTTP_STATUS` maps each to its status.
+
+## Testing
+
+`@deplocloud/sdk/testing` is a stand-in Extension Host: the same contract, no QuickJS.
+
+```ts
+import { createTestHost } from "@deplocloud/sdk/testing";
+import worker from "../src/worker";
+
+const host = createTestHost({ manifest, db, actions: { "apps.list": () => [] } });
+await host.run(worker, "notes.list", {}, { user: { id: "usr_1", name: "Ada" } });
+const res = await host.request(worker, "GET", "/v1/ping", { bearer: "key_123" });
+```
+
+`run`, `request` (route, bearer, the long wait, errors as JSON) and `schedule` drive the worker;
+`calls`, `fetches` and `tables` show what it did; `approve(purpose, url)` stands in for the native
+dialog. An action without a stub answers `UNAVAILABLE`.
 
 ## `deplo-ext`
 
@@ -95,7 +149,9 @@ and updates on its own when the user switches light and dark.
 
 The checks run in Deplo's order and stop at the first failure: sizes, paths, checksums, manifest,
 `static/` files, static analysis (`eval`, `new Function`, remote imports). Slot and event names are
-checked for shape only; Deplo checks that they exist.
+checked for shape only; Deplo checks that they exist. `db/schema.json` and every
+`locales/<lang>.json` are checked too: a message English lacks, or a `{placeholder}` English does
+not use, fails; a message a language lacks falls back to English.
 
 ## Debug extension
 

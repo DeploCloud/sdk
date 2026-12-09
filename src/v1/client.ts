@@ -39,7 +39,7 @@ export interface DeploClient {
     // All or nothing: a failing op rolls the batch back.
     batch(ops: DbOp[]): Promise<number[]>;
   };
-  // The Impostazioni a person set in Deplo; read only, secrets in clear.
+  // The settings a person set in Deplo; read only, secrets in clear.
   settings(): Promise<Record<string, string | null>>;
   fetch(req: FetchRequest): Promise<FetchResponse>;
   crypto: {

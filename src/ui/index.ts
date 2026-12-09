@@ -39,7 +39,7 @@ export interface Init {
   messages: Record<string, string>;
   brand: Brand;
   user: { id: string; name: string };
-  // The function permissions this person holds: cosmetic, the Giudice decides every call.
+  // The function permissions this person holds: cosmetic, Deplo decides every call.
   permissions: string[];
   area: "team" | "instance";
   teamId: string | null;
