@@ -94,7 +94,9 @@ async function styles(root: string, file: string): Promise<Uint8Array> {
     node = await import(pathToFileURL(req.resolve("@tailwindcss/node")).href);
     oxide = await import(pathToFileURL(req.resolve("@tailwindcss/oxide")).href);
   } catch {
-    throw new Error(`${file} imports tailwindcss: install tailwindcss and @tailwindcss/node`);
+    throw new Error(
+      `${file} imports tailwindcss: install tailwindcss, @tailwindcss/node and @tailwindcss/oxide`,
+    );
   }
   const base = dirname(file);
   const compiler = await node.compile(css, { base, onDependency: () => {} });

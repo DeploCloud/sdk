@@ -56,6 +56,7 @@ export const ACTIONS = [
   "registries.manage",
   "servers.read",
   "servers.manage",
+  "templates.list",
 ] as const;
 export type ActionName = (typeof ACTIONS)[number];
 

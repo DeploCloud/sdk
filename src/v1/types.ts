@@ -98,6 +98,16 @@ export interface AbuseMatch {
   evidence: string[];
 }
 
+export interface Template {
+  slug: string;
+  name: string;
+  description: string;
+  logoUrl: string | null;
+  variants: { id: string; name: string }[];
+  // Newest first; "latest" always follows the catalog.
+  versions: string[];
+}
+
 // The actions whose input and output v1 has fixed; the rest of the catalog is untyped for now.
 export interface TypedActions {
   "apps.list": { input: Page; output: App[] };
@@ -110,6 +120,9 @@ export interface TypedActions {
     input: { appId: string; lines?: number; container?: string };
     output: { container: string; lines: string[]; truncated: boolean };
   };
+
+  // The template catalog this Deplo offers, the one the New App funnel shows.
+  "templates.list": { input: Record<string, never>; output: Template[] };
 
   // Instance actions, for a DeploCloud extension a profile preinstalls.
   "users.provision": {
@@ -147,9 +160,9 @@ export interface TypedActions {
       // A new Environment gives the App a network, and an outbound address, of its own.
       newEnvironment: boolean;
       domain?: string;
-      ip?: string;
     };
-    output: { appId: string; environmentId: string | null; jobId: string };
+    // url: the address Deplo computed for the App, known before the deploy ends.
+    output: { appId: string; environmentId: string | null; jobId: string; url: string | null };
   };
   "apps.limits.write": { input: { appId: string; limits: AppLimits }; output: { appId: string } };
   "jobs.read": { input: { jobId: string }; output: JobState };
@@ -249,4 +262,12 @@ export interface HostCalls {
   "crypto.sha256": { input: { data: string }; output: { hex: string } };
   "crypto.hmac": { input: { key: string; data: string }; output: { hex: string } };
   "locale.messages": { input: { locale: string }; output: Record<string, string> };
+  "instance.info": { input: Record<string, never>; output: InstanceInfo };
+}
+
+// Where this Deplo answers and what it is called (white-label), for links an extension writes.
+export interface InstanceInfo {
+  url: string;
+  name: string;
+  locale: string;
 }

@@ -3,11 +3,15 @@ import type { DbSchema } from "../manifest/db.js";
 import { primaryKey } from "../manifest/db.js";
 import type { Manifest } from "../manifest/schema.js";
 import { parsePermission } from "../v1/catalog.js";
-import { DeploError, type ErrorCode } from "../v1/errors.js";
+import { DeploError, type ErrorCode, HTTP_STATUS } from "../v1/errors.js";
+
+export { HTTP_STATUS };
+
 import type {
   DbOp,
   FetchRequest,
   FetchResponse,
+  InstanceInfo,
   JobState,
   Ops,
   Row,
@@ -23,19 +27,6 @@ import type {
   WorkerDefinition,
 } from "../worker/index.js";
 
-// The HTTP status Deplo answers with when a route's handler throws a DeploError.
-export const HTTP_STATUS: Record<ErrorCode | "UNAUTHENTICATED", number> = {
-  UNAUTHENTICATED: 401,
-  BAD_INPUT: 400,
-  FORBIDDEN: 403,
-  NOT_FOUND: 404,
-  CONFLICT: 409,
-  RATE_LIMITED: 429,
-  INTERNAL: 500,
-  UNAVAILABLE: 503,
-  TIMEOUT: 504,
-};
-
 type Action = (input: never) => unknown;
 
 export interface TestHostOptions {
@@ -46,6 +37,7 @@ export interface TestHostOptions {
   actions?: Record<string, Action>;
   fetch?: (req: FetchRequest) => FetchResponse | Promise<FetchResponse>;
   messages?: Record<string, Record<string, string>>;
+  instance?: Partial<InstanceInfo>;
   // How often a held request re-reads its job.
   pollMs?: number;
 }
@@ -271,6 +263,12 @@ export function createTestHost(opts: TestHostOptions) {
     "locale.messages": (i: { locale: string }) => ({
       ...opts.messages?.en,
       ...opts.messages?.[i.locale],
+    }),
+    "instance.info": () => ({
+      url: "https://deplo.test",
+      name: "Deplo",
+      locale: "en",
+      ...opts.instance,
     }),
   };
   const READS = new Set(["db.select", "db.count"]);

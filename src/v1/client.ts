@@ -7,6 +7,7 @@ import type {
   FetchRequest,
   FetchResponse,
   HostCalls,
+  InstanceInfo,
   Row,
   Select,
   TypedActions,
@@ -23,7 +24,8 @@ export interface Table<R extends Row> {
   select(q?: Select<R>): Promise<R[]>;
   first(where: Where<R>): Promise<R | null>;
   count(where?: Where<R>): Promise<number>;
-  insert(rows: R | R[]): Promise<number>;
+  // Columns left out take their default, or null; Deplo refuses a missing required one.
+  insert(rows: Partial<R> | Partial<R>[]): Promise<number>;
   update(where: Where<R>, set: Partial<R>): Promise<number>;
   delete(where: Where<R>): Promise<number>;
 }
@@ -47,6 +49,7 @@ export interface DeploClient {
   };
   // locales/<lang>.json messages over English, for text the worker writes (emails).
   messages(locale: string): Promise<Record<string, string>>;
+  instance(): Promise<InstanceInfo>;
 }
 
 // The worker's client: every call goes through one transport, the host's __deplo.call.
@@ -72,7 +75,12 @@ export function createClient(transport: Transport): DeploClient {
     count: async (where) =>
       (await host("db.count", { table: name, where: where as Where<Row> })).count,
     insert: async (rows) =>
-      (await host("db.insert", { table: name, rows: Array.isArray(rows) ? rows : [rows] })).count,
+      (
+        await host("db.insert", {
+          table: name,
+          rows: (Array.isArray(rows) ? rows : [rows]) as Row[],
+        })
+      ).count,
     update: async (where, set) =>
       (await host("db.update", { table: name, where: where as Where<Row>, set: set as Row })).count,
     delete: async (where) =>
@@ -91,5 +99,6 @@ export function createClient(transport: Transport): DeploClient {
       hmacSha256: async (key, data) => (await host("crypto.hmac", { key, data })).hex,
     },
     messages: (locale) => host("locale.messages", { locale }),
+    instance: () => host("instance.info", {}),
   };
 }

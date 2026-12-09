@@ -1,9 +1,10 @@
 import { createClient, type DeploClient } from "../v1/client.js";
 import type { JobState } from "../v1/types.js";
 
+export { LOCALES, type Locale } from "../manifest/locales.js";
 export type { ActionName, InstanceActionName } from "../v1/catalog.js";
 export type { DeploClient, Table } from "../v1/client.js";
-export { DeploError, ERROR_CODES, type ErrorCode } from "../v1/errors.js";
+export { DeploError, ERROR_CODES, type ErrorCode, HTTP_STATUS } from "../v1/errors.js";
 export { format, type Params, type Translate, translator } from "../v1/i18n.js";
 export type * from "../v1/types.js";
 

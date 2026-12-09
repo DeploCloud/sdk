@@ -171,3 +171,15 @@ test("a page calls functions over its port and gets DeploErrors back", async () 
   port1.close();
   port2.close();
 });
+
+test("instance info and partial inserts follow the contract", async () => {
+  createTestHost({ manifest, db, instance: { name: "Acme Cloud" } });
+  expect(await deplo.instance()).toEqual({
+    url: "https://deplo.test",
+    name: "Acme Cloud",
+    locale: "en",
+  });
+  await keys().insert({ id: "p", hash: "h" });
+  expect(await keys().first({ id: "p" })).toEqual({ id: "p", hash: "h", hook: null, uses: 0 });
+  await expect(keys().insert({ id: "q" })).rejects.toMatchObject({ code: "BAD_INPUT" });
+});

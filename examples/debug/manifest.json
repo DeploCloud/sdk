@@ -70,6 +70,7 @@
     "notifications.manage",
     "registries.manage",
     "servers.read",
+    "templates.list",
     "storage.read",
     "storage.write",
     "cron",

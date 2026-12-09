@@ -92,7 +92,7 @@ test("the schedule probes every read and gets FORBIDDEN outside the manifest", a
   expect(results.filter((r) => !r.ok)).toEqual([]);
   expect(results.at(-1)).toMatchObject({ action: "servers.manage", code: "FORBIDDEN", ok: true });
   for (const r of results) expect(ACTIONS as readonly string[]).toContain(r.action);
-  expect(host.calls).toHaveLength(14);
+  expect(host.calls).toHaveLength(15);
 });
 
 test("a v1 contract break from Deplo shows up as a failed probe", async () => {

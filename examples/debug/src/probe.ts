@@ -15,6 +15,7 @@ export const READS = [
   "team.read",
   "members.read",
   "servers.read",
+  "templates.list",
 ] as const satisfies readonly ActionName[];
 
 // Left out of the manifest on purpose: the Judge must answer FORBIDDEN.

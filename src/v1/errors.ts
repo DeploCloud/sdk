@@ -11,6 +11,19 @@ export const ERROR_CODES = [
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
+// The HTTP status Deplo answers with when a route's handler throws a DeploError.
+export const HTTP_STATUS: Record<ErrorCode | "UNAUTHENTICATED", number> = {
+  UNAUTHENTICATED: 401,
+  BAD_INPUT: 400,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+  RATE_LIMITED: 429,
+  INTERNAL: 500,
+  UNAVAILABLE: 503,
+  TIMEOUT: 504,
+};
+
 export class DeploError extends Error {
   readonly code: ErrorCode;
   constructor(code: ErrorCode, message: string) {
