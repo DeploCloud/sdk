@@ -4,6 +4,19 @@ import { type Translate, translator } from "../v1/i18n.js";
 export { DeploError, ERROR_CODES, type ErrorCode } from "../v1/errors.js";
 export { format, type Params, type Translate, translator } from "../v1/i18n.js";
 
+// The frame the Shell puts a page in. allow-forms lets a form fire submit; form-action 'none' sends nothing.
+export const FRAME_SANDBOX = "allow-scripts allow-forms";
+export const frameCsp = (assets: string) =>
+  [
+    "default-src 'none'",
+    `script-src ${assets}`,
+    `style-src ${assets}`,
+    `font-src ${assets}`,
+    `img-src ${assets} data:`,
+    "form-action 'none'",
+    "base-uri 'none'",
+  ].join("; ");
+
 export interface Theme {
   scheme: "light" | "dark";
   vars: Record<string, string>;

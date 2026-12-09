@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { diffDbSchema, parseDbSchema } from "../src/manifest/db.js";
 import { localeProblems } from "../src/manifest/locales.js";
 import { manifestSchema, parseManifest } from "../src/manifest/schema.js";
+import { FRAME_SANDBOX, frameCsp } from "../src/ui/index.js";
 import { format } from "../src/v1/i18n.js";
 import { uptime } from "./fixtures.js";
 
@@ -145,4 +146,10 @@ test("format: placeholders and plurals", () => {
   expect(format(msg, { count: 1, who: "Ada" })).toBe("1 service for Ada");
   expect(format(msg, { count: 3 })).toBe("3 services");
   expect(format("Hi {name}, {missing}", { name: "Ada" })).toBe("Hi Ada, {missing}");
+});
+
+test("a page's forms fire submit but can send nothing anywhere", () => {
+  expect(FRAME_SANDBOX.split(" ").sort()).toEqual(["allow-forms", "allow-scripts"]);
+  expect(frameCsp("https://ext.deplo.test")).toContain("form-action 'none'");
+  expect(FRAME_SANDBOX).not.toContain("allow-same-origin");
 });

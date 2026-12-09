@@ -195,8 +195,9 @@ export interface TypedActions {
   };
   "servers.capacity.read": { input: Record<string, never>; output: ServerCapacity[] };
   "usage.read": { input: ServiceTarget & { period: string }; output: Usage };
+  // url finds an inbound abuse on a shared address (a phishing page); port an outbound one.
   "abuse.lookup": {
-    input: { address: string; at: string; port?: number };
+    input: { address: string; at: string; windowMinutes?: number; port?: number; url?: string };
     output: { matches: AbuseMatch[] };
   };
   "email.send": {
