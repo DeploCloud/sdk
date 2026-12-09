@@ -2,7 +2,7 @@ import { unzipSync, zipSync } from "fflate";
 import { PackageError } from "./error.js";
 import { LIMITS } from "./limits.js";
 
-const TOP_FILES = new Set(["manifest.json", "checksums.sha256", "signature.sig"]);
+const TOP_FILES = new Set(["manifest.json", "openapi.json", "checksums.sha256", "signature.sig"]);
 const TOP_DIRS = new Set(["dist", "worker", "static", "locales", "db"]);
 
 interface Entry {

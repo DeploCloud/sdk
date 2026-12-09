@@ -66,7 +66,9 @@ export const INSTANCE_ACTIONS = [
   "users.update",
   "users.activation_link",
   "users.sso_link",
+  "users.export",
   "teams.provision",
+  "teams.rename",
   "teams.quota.write",
   "apps.provision_template",
   "apps.limits.write",
@@ -76,15 +78,18 @@ export const INSTANCE_ACTIONS = [
   "services.unsuspend",
   "services.terminate",
   "services.cancel_termination",
+  "services.move",
   "placement.pick",
   "ip.assign",
   "ip.release",
   "ip.pool.read",
   "ip.pool.write",
+  "ip.history.read",
   "servers.capacity.read",
   "usage.read",
   "abuse.lookup",
   "email.send",
+  "setup.read",
 ] as const;
 export type InstanceActionName = (typeof INSTANCE_ACTIONS)[number];
 

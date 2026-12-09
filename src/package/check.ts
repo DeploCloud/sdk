@@ -62,6 +62,10 @@ function checkManifest(files: Map<string, Uint8Array>): Manifest {
   need(m.ui?.styles);
   need(m.ui?.icon);
   need(m.worker?.entry);
+  const doc = files.get("openapi.json");
+  if (doc && !m.routes?.length) throw new PackageError("manifest", "openapi.json needs routes");
+  if (doc && !/"openapi":\s*"3\.1\.0"/.test(text(doc)))
+    throw new PackageError("manifest", "openapi.json is not an OpenAPI 3.1 document");
   if (size("dist") > LIMITS.dist) throw new PackageError("manifest", "dist/ over 1.5 MB");
   if (size("worker") > LIMITS.worker) throw new PackageError("manifest", "worker/ over 2 MB");
   return m;

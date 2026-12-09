@@ -27,6 +27,7 @@ import {
   type RequestContext,
   type Response,
   ROUTE_RATE_PER_MINUTE,
+  type RouteSpec,
   type WaitFor,
   type WorkerDefinition,
 } from "../worker/index.js";
@@ -65,6 +66,22 @@ async function deadline<T>(work: () => T | Promise<T>, ms: number, what: string)
 const fail = (code: ErrorCode, message: string): never => {
   throw new DeploError(code, message);
 };
+
+// An answer its spec does not describe fails here, so openapi.json cannot drift from the code.
+function conforms(spec: RouteSpec | undefined, out: Response, what: string): Response {
+  if (!spec || out.status >= 400) return out;
+  if (!(out.status in spec.responses))
+    fail("INTERNAL", `${what} answered ${out.status}, not in its spec`);
+  const r = spec.responses[out.status]?.safeParse(out.body);
+  if (r && !r.success)
+    fail(
+      "INTERNAL",
+      `${what} answered a body its spec does not describe: ${r.error.issues
+        .map((i) => `${["body", ...i.path].join(".")}: ${i.message}`)
+        .join("; ")}`,
+    );
+  return out;
+}
 
 const SEALED = "sealed:";
 const MAX_LIMIT = 200;
@@ -301,12 +318,6 @@ export function createTestHost(opts: TestHostOptions) {
       url: "https://deplo.test",
       name: "Deplo",
       locale: "en",
-      setup: [
-        { step: "branding", done: true, path: "/settings/platform/branding" },
-        { step: "appDomain", done: true, path: "/settings/platform/domains" },
-        { step: "email", done: true, path: "/settings/platform/email" },
-        { step: "backups", done: true, path: "/settings/platform/backups" },
-      ],
       ...opts.instance,
     }),
   };
@@ -433,9 +444,10 @@ export function createTestHost(opts: TestHostOptions) {
       };
       const handler = worker.routes?.[`${method} ${route.path}`];
       if (!handler) return error("INTERNAL", `no handler for ${method} ${route.path}`);
+      const what = `${method} ${route.path}`;
       try {
-        const out = await deadline(() => handler(ctx), invocationMs, `${method} ${route.path}`);
-        return await answer(worker, ctx, out);
+        const out = await deadline(() => handler(ctx), invocationMs, what);
+        return conforms(handler.spec, await answer(worker, ctx, out), what);
       } catch (e) {
         const d = DeploError.from(e);
         return error(d.code, d.message);

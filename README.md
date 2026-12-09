@@ -32,7 +32,8 @@ db/schema.json        the extension's own tables; Deplo runs the DDL
 ## The worker
 
 ```ts
-import { defineWorker, deplo } from "@deplocloud/sdk";
+import { defineWorker, deplo, route } from "@deplocloud/sdk";
+import * as z from "zod";
 
 const notes = deplo.db.table<{ id: string; text: string }>("notes");
 
@@ -41,7 +42,19 @@ export default defineWorker({
     "notes.list": () => notes.select({ orderBy: [["id", "desc"]], limit: 50 }),
   },
   routes: {
-    "GET /v1/ping": async () => ({ status: 200, body: { ok: true } }),
+    "POST /v1/notes": route(
+      {
+        summary: "Add a note",
+        body: z.object({ text: z.string().max(500) }),
+        responses: { 201: z.object({ id: z.string() }) },
+      },
+      async (ctx, input) => {
+        const { body } = input();
+        const id = await deplo.crypto.random(8);
+        await notes.insert({ id, text: body.text });
+        return { status: 201, body: { id } };
+      },
+    ),
   },
   onSchedule: {
     async check() {
@@ -60,8 +73,7 @@ export default defineWorker({
 - **Runtime:** QuickJS compiled to WebAssembly: no Node, no network, no `crypto`, no `Intl`.
   `deplo-ext build` bundles everything and lowers it to **ES2020**. What the runtime lacks is a host
   call: `deplo.crypto.random|sha256|hmacSha256`, `deplo.fetch`, `deplo.messages(locale)`,
-  `deplo.instance()` (URL, brand name, default language, and the panel's own setup steps with the
-  page that settles each) and `deplo.settings()`.
+  `deplo.instance()` (URL, brand name, default language) and `deplo.settings()`.
 - **Limits:** `worker.timeoutMs` (at most 10 s) counts only the worker's own code. Each call to Deplo
   has its own 10 s (`ACTION_TIMEOUT_MS`), and a whole invocation ends at 60 s (`MAX_INVOCATION_MS`);
   past either, `TIMEOUT`. Anything longer is a job and `waitFor`.
@@ -70,9 +82,15 @@ export default defineWorker({
   for all or nothing. Tables live in `ext_<slug>`; a `secret` column is sealed by Deplo.
 - **Inbound HTTP:** a route answers under `/api/ext/<slug><path>`. `auth.bearer: "table.column"`
   makes Deplo check `sha256(bearer)` against that column and hand the row id as `ctx.auth`; the
-  worker never sees the key. Before the worker wakes, Deplo answers `429` past 120 requests a minute
-  per key (per address on an open route) and `400` past a 256 KiB body. A long job answers with `waitFor(jobId, { timeoutMs, continuation })`:
-  Deplo holds the request (at most 15 minutes) and calls the continuation when the job settles.
+  worker never sees the key. Before the worker wakes, Deplo answers `429` with `Retry-After` past
+  600 requests a minute per key (per address on an open route) and `400` past a 256 KiB body. A
+  long job answers with `waitFor(jobId, { timeoutMs, continuation })`: Deplo holds the request (at
+  most 15 minutes) and calls the continuation when the job settles.
+- **API document:** `route(spec, handler)` declares a route's `summary`, `body`, `query` and
+  `responses` as zod schemas. `input()` checks body and query against them (`BAD_INPUT` otherwise),
+  when the handler asks: its own guards run first. `deplo-ext build` writes `openapi.json` into the
+  package from the manifest's routes and these specs, and Deplo serves it at
+  `/api/ext/<slug>/openapi.json`.
 - **Outbound HTTP:** `net.fetch:<host>` for a fixed host, `net.fetch.configurable:<setting>` for a
   URL setting, and `net.fetch.approved:<purpose>` for an address a person approves in a native
   dialog (`ui.requestDestination`).
@@ -123,8 +141,14 @@ defineUI({
 - `App.status` is one of `running`, `stopped`, `deploying`, `busy`, `error`.
 - **Instance actions** (`users.*`, `teams.*`, `apps.provision_template`, `apps.limits.write`,
   `services.*`, `placement.pick`, `ip.*`, `servers.capacity.read`, `usage.read`, `abuse.lookup`,
-  `email.send`, `jobs.read`) are typed too, and only an extension with a `profile` may hold them:
-  a DeploCloud extension the instance profile preinstalls.
+  `email.send`, `jobs.read`, `setup.read`) are typed too, and only an extension with a `profile`
+  may hold them: a DeploCloud extension the instance profile preinstalls.
+- **The core's own rules on them:** `users.update`, `users.export`, `users.*_link` and
+  `teams.rename` refuse a staff account and a user or team the extension never provisioned.
+  `services.move` swaps each address for one of its kind on the new server and answers `CONFLICT`
+  up front when that server has no room or too few free addresses. `setup.read` lists the panel's
+  own first-run steps (`branding`, `appDomain`, `email`, `backups`), each with the page that
+  settles it and, when one is stuck, the `problem`.
 - Every other action of the catalog is callable with `deplo.call(name, input)`.
 - Errors are `DeploError` with a stable `code`: `NOT_FOUND`, `FORBIDDEN`, `BAD_INPUT`, `CONFLICT`,
   `RATE_LIMITED`, `SERVER_UNREACHABLE`, `SERVER_OUTDATED`, `UNAVAILABLE`, `TIMEOUT`, `INTERNAL`;
@@ -147,7 +171,8 @@ const res = await host.request(worker, "GET", "/v1/ping", { bearer: "key_123" })
 `run`, `request` (route, bearer, the long wait, errors as JSON) and `schedule` drive the worker;
 `calls`, `fetches` and `tables` show what it did; `approve(purpose, url)` stands in for the native
 dialog. An action without a stub answers `UNAVAILABLE`. The limits above apply; `limits` shortens
-them for a test.
+them for a test. A route with a spec must answer what the spec says: any other status or body is a
+`500`, so the published `openapi.json` cannot drift from the code.
 
 ## `deplo-ext`
 

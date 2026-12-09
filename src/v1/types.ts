@@ -68,6 +68,17 @@ export interface IpAddress {
   assignedAt: string | null;
 }
 
+// One holder of an address over time; to is null while it still holds it.
+export interface IpAssignment {
+  address: string;
+  serverId: string;
+  kind: IpKind;
+  teamId: string;
+  appId: string | null;
+  from: string;
+  to: string | null;
+}
+
 export interface ServerCapacity {
   id: string;
   name: string;
@@ -96,6 +107,30 @@ export interface AbuseMatch {
   to: string | null;
   // The log lines that tie the address to the App at that time.
   evidence: string[];
+}
+
+// What Deplo holds on a person, for a right-of-access request.
+export interface UserExport {
+  user: {
+    id: string;
+    email: string;
+    name: string;
+    locale: string | null;
+    createdAt: string;
+    lastSignInAt: string | null;
+  };
+  teams: { id: string; name: string; role: string }[];
+  activity: { at: string; teamId: string; action: string; message: string }[];
+  addresses: IpAssignment[];
+}
+
+// A first-run step of the panel itself; problem says why a step someone started is not done.
+export interface SetupStep {
+  step: "branding" | "appDomain" | "email" | "backups";
+  done: boolean;
+  problem: string | null;
+  // The panel page that settles it.
+  path: string;
 }
 
 export interface Template {
@@ -142,10 +177,17 @@ export interface TypedActions {
     input: { userId: string; teamId: string };
     output: { url: string; expiresAt: string };
   };
+  // Only for a user the extension provisioned, like users.update.
+  "users.export": { input: { userId: string }; output: UserExport };
   // ceiling: the team Capabilities nobody in the team can exceed, the owner included.
   "teams.provision": {
     input: { name: string; ownerUserId: string; quota: Quota; ceiling: string[] };
     output: { teamId: string };
+  };
+  // Only a team the extension made; with from, renames only while the team still has that name.
+  "teams.rename": {
+    input: { teamId: string; name: string; from?: string };
+    output: { renamed: boolean };
   };
   // CONFLICT, with the reason, when the team already uses more or its servers have no room.
   "teams.quota.write": { input: { teamId: string; quota: Quota }; output: { teamId: string } };
@@ -180,6 +222,12 @@ export interface TypedActions {
     output: { state: ServiceState; deleteAfter: string | null };
   };
   "services.cancel_termination": { input: ServiceTarget; output: { state: ServiceState } };
+  // Apps and databases go to serverId, each address swapped for one of its kind there.
+  // CONFLICT, with the reason, when serverId has no room or too few free addresses.
+  "services.move": {
+    input: ServiceTarget & { serverId: string };
+    output: { jobId: string; addresses: { from: string; to: string }[] };
+  };
   // CONFLICT, with the reason, when no server has room.
   "placement.pick": { input: Resources; output: { serverId: string } };
   // An App holds one address: a new one replaces it, and a dedicated one it held returns to the pool.
@@ -193,6 +241,11 @@ export interface TypedActions {
     input: { address: string; pool: IpAddress["pool"] };
     output: IpAddress;
   };
+  // Newest first, as far back as Deplo keeps assignments.
+  "ip.history.read": {
+    input: Page & { address?: string; teamId?: string };
+    output: IpAssignment[];
+  };
   "servers.capacity.read": { input: Record<string, never>; output: ServerCapacity[] };
   "usage.read": { input: ServiceTarget & { period: string }; output: Usage };
   // url finds an inbound abuse on a shared address (a phishing page); port an outbound one.
@@ -204,6 +257,7 @@ export interface TypedActions {
     input: { userId: string; subject: string; text: string };
     output: { accepted: true };
   };
+  "setup.read": { input: Record<string, never>; output: SetupStep[] };
 }
 
 export type AnyAction = ActionName | InstanceActionName;
@@ -274,12 +328,4 @@ export interface InstanceInfo {
   url: string;
   name: string;
   locale: string;
-  // The panel's own first-run steps, each with the panel page that settles it.
-  setup: SetupStep[];
-}
-
-export interface SetupStep {
-  step: "branding" | "appDomain" | "email" | "backups";
-  done: boolean;
-  path: string;
 }

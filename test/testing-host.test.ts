@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
+import * as z from "zod";
 import { parseDbSchema } from "../src/manifest/db.js";
 import { parseManifest } from "../src/manifest/schema.js";
+import { openApi } from "../src/package/openapi.js";
 import { createTestHost } from "../src/testing/index.js";
 import { connect, type Init } from "../src/ui/index.js";
 import { createClient } from "../src/v1/client.js";
-import { defineWorker, MAX_BODY_BYTES, waitFor } from "../src/worker/index.js";
+import { defineWorker, MAX_BODY_BYTES, route, waitFor } from "../src/worker/index.js";
 import { uptime } from "./fixtures.js";
 
 const manifest = parseManifest({
@@ -16,6 +18,7 @@ const manifest = parseManifest({
   routes: [
     { method: "GET", path: "/v1/ping", auth: { bearer: "keys.hash" } },
     { method: "PUT", path: "/v1/items/{itemId}" },
+    { method: "POST", path: "/v1/notes" },
   ],
 });
 const db = parseDbSchema({
@@ -61,6 +64,19 @@ const worker = defineWorker({
         continuation: "items.done",
         state: { n: 1 },
       }),
+    "POST /v1/notes": route(
+      {
+        summary: "Add a note",
+        body: z.object({ text: z.string().max(5) }),
+        query: z.object({ draft: z.enum(["yes", "no"]).optional() }),
+        responses: { 201: z.object({ id: z.string() }) },
+      },
+      (_ctx, input) => {
+        const { body } = input();
+        if (body.text === "bad") return { status: 200, body: { id: "n1" } };
+        return { status: 201, body: { id: body.text === "drift" ? 1 : "n1" } };
+      },
+    ),
   },
   continuations: {
     "items.done": (c) => ({
@@ -222,8 +238,45 @@ test("instance info and partial inserts follow the contract", async () => {
   createTestHost({ manifest, db, instance: { name: "Acme Cloud" } });
   const info = await deplo.instance();
   expect(info).toMatchObject({ url: "https://deplo.test", name: "Acme Cloud", locale: "en" });
-  expect(info.setup.map((s) => s.step)).toEqual(["branding", "appDomain", "email", "backups"]);
   await keys().insert({ id: "p", hash: "h" });
   expect(await keys().first({ id: "p" })).toEqual({ id: "p", hash: "h", hook: null, uses: 0 });
   await expect(keys().insert({ id: "q" })).rejects.toMatchObject({ code: "BAD_INPUT" });
+});
+
+test("a route spec checks the input on demand, and an answer off the spec fails", async () => {
+  const host = createTestHost({ manifest, db });
+  const post = (body: unknown, url = "/v1/notes") => host.request(worker, "POST", url, { body });
+  expect(await post({ text: "ok" })).toEqual({ status: 201, body: { id: "n1" } });
+  expect(await post({ text: "too long" })).toMatchObject({
+    status: 400,
+    body: { error: { code: "BAD_INPUT", message: expect.stringContaining("body.text") } },
+  });
+  expect((await post({ text: "ok" }, "/v1/notes?draft=maybe")).status).toBe(400);
+  expect(await post({ text: "drift" })).toMatchObject({
+    status: 500,
+    body: { error: { message: expect.stringContaining("body.id") } },
+  });
+  expect((await post({ text: "bad" })).status).toBe(500);
+});
+
+test("openapi.json comes from the manifest's routes and the worker's specs", () => {
+  const doc = openApi(manifest, worker.routes) as {
+    paths: Record<string, Record<string, Record<string, unknown>>>;
+  };
+  const note = doc.paths["/v1/notes"]?.post as { responses: object };
+  expect(note).toMatchObject({
+    operationId: "postV1Notes",
+    summary: "Add a note",
+    parameters: [{ name: "draft", in: "query", required: false }],
+    requestBody: {
+      required: true,
+      content: { "application/json": { schema: { properties: { text: { maxLength: 5 } } } } },
+    },
+  });
+  expect(Object.keys(note.responses)).toEqual(["201", "429", "default"]);
+  expect(doc.paths["/v1/ping"]?.get).toMatchObject({ security: [{ key: [] }] });
+  expect(doc.paths["/v1/items/{itemId}"]?.put).toMatchObject({
+    parameters: [{ name: "itemId", in: "path", required: true }],
+  });
+  expect(openApi({ ...manifest, routes: undefined })).toBeNull();
 });

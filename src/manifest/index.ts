@@ -1,6 +1,7 @@
 export { type CheckResult, checkPackage, checksumsFile, sha256 } from "../package/check.js";
 export { type CheckStep, PackageError } from "../package/error.js";
 export { LIMITS } from "../package/limits.js";
+export { openApi } from "../package/openapi.js";
 export { readDepx, writeDepx } from "../package/zip.js";
 export {
   ACTIONS,

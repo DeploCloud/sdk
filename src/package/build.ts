@@ -13,7 +13,9 @@ import { pathToFileURL } from "node:url";
 import { build as rolldown } from "rolldown";
 import { type Manifest, parseManifest } from "../manifest/schema.js";
 import { parsePermission } from "../v1/catalog.js";
+import type { WorkerDefinition } from "../worker/index.js";
 import { type CheckResult, checkPackage, checksumsFile } from "./check.js";
+import { openApi } from "./openapi.js";
 import { writeDepx } from "./zip.js";
 
 // The worker runs in QuickJS, so every bundle is lowered to ES2020.
@@ -114,7 +116,7 @@ const same = (a: string[], b: string[]) =>
   a.length === b.length && [...a].sort().every((x, i) => x === [...b].sort()[i]);
 
 // Loads the built worker and checks its handlers against the manifest, both ways.
-async function checkHandlers(m: Manifest, code: Uint8Array): Promise<void> {
+async function checkHandlers(m: Manifest, code: Uint8Array): Promise<WorkerDefinition> {
   const file = join(mkdtempSync(join(tmpdir(), "deplo-ext-")), "worker.mjs");
   writeFileSync(file, code);
   const w = (await import(pathToFileURL(file).href)).default ?? {};
@@ -136,6 +138,7 @@ async function checkHandlers(m: Manifest, code: Uint8Array): Promise<void> {
       throw new Error(
         `worker ${what} [${has.join(", ")}] do not match the manifest [${declared.join(", ")}]`,
       );
+  return w;
 }
 
 export interface BuildResult extends CheckResult {
@@ -152,7 +155,10 @@ export async function buildProject(root: string): Promise<BuildResult> {
   if (m.worker) {
     for (const [k, v] of await bundle(join(root, "src/worker.ts"), m.worker.entry, "neutral"))
       files.set(k, v);
-    await checkHandlers(m, files.get(m.worker.entry) as Uint8Array);
+    const w = await checkHandlers(m, files.get(m.worker.entry) as Uint8Array);
+    const doc = openApi(m, w.routes);
+    if (doc)
+      files.set("openapi.json", new TextEncoder().encode(`${JSON.stringify(doc, null, 2)}\n`));
   }
   if (m.ui) {
     const entry = firstOf(root, ["src/ui.tsx", "src/ui.ts"]);
