@@ -274,4 +274,12 @@ export interface InstanceInfo {
   url: string;
   name: string;
   locale: string;
+  // The panel's own first-run steps, each with the panel page that settles it.
+  setup: SetupStep[];
+}
+
+export interface SetupStep {
+  step: "branding" | "appDomain" | "email" | "backups";
+  done: boolean;
+  path: string;
 }

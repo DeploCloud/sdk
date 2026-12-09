@@ -15,6 +15,8 @@ export const frameCsp = (assets: string) =>
     `img-src ${assets} data:`,
     "form-action 'none'",
     "base-uri 'none'",
+    // Also on dist/ itself, so a file opened in its own tab is still sandboxed.
+    `sandbox ${FRAME_SANDBOX}`,
   ].join("; ");
 
 export interface Theme {
@@ -69,7 +71,8 @@ export type PageRequest =
   | { op: "destination"; purpose: string; url: string };
 export type PageMessage =
   | ({ type: "request"; id: number } & PageRequest)
-  | { type: "navigate"; path: string; replace: boolean }
+  // panel: a page of the panel itself, such as a Settings page from instance.info().setup.
+  | { type: "navigate"; path: string; replace: boolean; panel: boolean }
   | { type: "resize"; height: number }
   | { type: "toast"; kind: "success" | "error" | "info"; message: string }
   | { type: "open"; url: string }
@@ -86,7 +89,7 @@ export interface UIContext {
   area: Init["area"];
   teamId: string | null;
   can(permission: string): boolean;
-  navigate(path: string, opts?: { replace?: boolean }): void;
+  navigate(path: string, opts?: { replace?: boolean; panel?: boolean }): void;
   // Back, forward, or a link in the panel moved the page; also fires after navigate.
   onRoute(cb: (path: string) => void): () => void;
   onLocale(cb: (locale: string, t: Translate) => void): () => void;
@@ -136,8 +139,9 @@ export function connect(init: Init, port: MessagePort): UIContext {
     teamId: init.teamId,
     can: (p) => init.permissions.includes(p),
     navigate: (path, opts) => {
+      post({ type: "navigate", path, replace: !!opts?.replace, panel: !!opts?.panel });
+      if (opts?.panel) return;
       ctx.path = path;
-      post({ type: "navigate", path, replace: !!opts?.replace });
       for (const cb of routes) cb(path);
     },
     onRoute: (cb) => {

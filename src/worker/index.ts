@@ -79,6 +79,12 @@ export interface ContinuationContext {
 }
 
 export const MAX_WAIT_MS = 15 * 60_000;
+// worker.timeoutMs counts only the worker's own code; waiting on Deplo counts here instead.
+export const ACTION_TIMEOUT_MS = 10_000;
+export const MAX_INVOCATION_MS = 60_000;
+// Checked by Deplo before the worker wakes: per bearer row, or per address on an open route.
+export const ROUTE_RATE_PER_MINUTE = 120;
+export const MAX_BODY_BYTES = 256 * 1024;
 
 export function waitFor(
   jobId: string,

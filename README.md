@@ -60,13 +60,18 @@ export default defineWorker({
 - **Runtime:** QuickJS compiled to WebAssembly: no Node, no network, no `crypto`, no `Intl`.
   `deplo-ext build` bundles everything and lowers it to **ES2020**. What the runtime lacks is a host
   call: `deplo.crypto.random|sha256|hmacSha256`, `deplo.fetch`, `deplo.messages(locale)`,
-  `deplo.instance()` (name, brand, URL, default language) and `deplo.settings()`.
+  `deplo.instance()` (URL, brand name, default language, and the panel's own setup steps with the
+  page that settles each) and `deplo.settings()`.
+- **Limits:** `worker.timeoutMs` (at most 10 s) counts only the worker's own code. Each call to Deplo
+  has its own 10 s (`ACTION_TIMEOUT_MS`), and a whole invocation ends at 60 s (`MAX_INVOCATION_MS`);
+  past either, `TIMEOUT`. Anything longer is a job and `waitFor`.
 - **Storage:** `deplo.db.table(name)` with `select`, `first`, `count`, `insert`, `update`, `delete`
   (`where` takes values, `null`, `ne`, `in`, `gt`/`gte`/`lt`/`lte`, `contains` and `or`) and `deplo.db.batch`
   for all or nothing. Tables live in `ext_<slug>`; a `secret` column is sealed by Deplo.
 - **Inbound HTTP:** a route answers under `/api/ext/<slug><path>`. `auth.bearer: "table.column"`
   makes Deplo check `sha256(bearer)` against that column and hand the row id as `ctx.auth`; the
-  worker never sees the key. A long job answers with `waitFor(jobId, { timeoutMs, continuation })`:
+  worker never sees the key. Before the worker wakes, Deplo answers `429` past 120 requests a minute
+  per key (per address on an open route) and `400` past a 256 KiB body. A long job answers with `waitFor(jobId, { timeoutMs, continuation })`:
   Deplo holds the request (at most 15 minutes) and calls the continuation when the job settles.
 - **Outbound HTTP:** `net.fetch:<host>` for a fixed host, `net.fetch.configurable:<setting>` for a
   URL setting, and `net.fetch.approved:<purpose>` for an address a person approves in a native
@@ -93,9 +98,11 @@ defineUI({
   extension checks its input, and the manifest maps each one to the permission it needs.
 - **The frame:** a sandboxed iframe (`FRAME_SANDBOX`: scripts and forms) under `frameCsp(assets)`,
   which allows the extension's own files and nothing else; `form-action 'none'` lets a form fire
-  `submit` without sending anything anywhere. The Shell holds the session; the page never sees it.
+  `submit` without sending anything anywhere, and its `sandbox` directive keeps a file opened in its
+  own tab sandboxed too. The Shell holds the session; the page never sees it.
 - **What the Shell does for the page** (protocol v2): native `confirm`, `copy`, `download`,
-  `openExternal`, `toast`, `navigate` and `onRoute` (the path is the panel's URL), `resize` (the frame
+  `openExternal`, `toast`, `navigate` and `onRoute` (the path is the panel's URL; `{ panel: true }`
+  leaves for a page of the panel itself), `resize` (the frame
   is as tall as its content), `requestDestination`, and `can(permission)`, which is cosmetic:
   Deplo decides every call.
 - **What it hands over:** `locale` and `t` (messages already merged over English), `brand` (the
@@ -120,7 +127,9 @@ defineUI({
   a DeploCloud extension the instance profile preinstalls.
 - Every other action of the catalog is callable with `deplo.call(name, input)`.
 - Errors are `DeploError` with a stable `code`: `NOT_FOUND`, `FORBIDDEN`, `BAD_INPUT`, `CONFLICT`,
-  `RATE_LIMITED`, `UNAVAILABLE`, `TIMEOUT`, `INTERNAL`; `HTTP_STATUS` maps each to its status.
+  `RATE_LIMITED`, `SERVER_UNREACHABLE`, `SERVER_OUTDATED`, `UNAVAILABLE`, `TIMEOUT`, `INTERNAL`;
+  `HTTP_STATUS` maps each to its status. Deplo's `TWO_FACTOR_REQUIRED` and `GITHUB_LIMITED` never
+  reach an extension.
 
 ## Testing
 
@@ -137,7 +146,8 @@ const res = await host.request(worker, "GET", "/v1/ping", { bearer: "key_123" })
 
 `run`, `request` (route, bearer, the long wait, errors as JSON) and `schedule` drive the worker;
 `calls`, `fetches` and `tables` show what it did; `approve(purpose, url)` stands in for the native
-dialog. An action without a stub answers `UNAVAILABLE`.
+dialog. An action without a stub answers `UNAVAILABLE`. The limits above apply; `limits` shortens
+them for a test.
 
 ## `deplo-ext`
 

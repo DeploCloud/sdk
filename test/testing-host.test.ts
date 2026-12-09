@@ -4,7 +4,7 @@ import { parseManifest } from "../src/manifest/schema.js";
 import { createTestHost } from "../src/testing/index.js";
 import { connect, type Init } from "../src/ui/index.js";
 import { createClient } from "../src/v1/client.js";
-import { defineWorker, waitFor } from "../src/worker/index.js";
+import { defineWorker, MAX_BODY_BYTES, waitFor } from "../src/worker/index.js";
 import { uptime } from "./fixtures.js";
 
 const manifest = parseManifest({
@@ -138,6 +138,45 @@ test("a held request answers through its continuation, settled or timed out", as
   expect((await slow.request(worker, "PUT", "/v1/items/7")).status).toBe(202);
 });
 
+test("limits: a slow action or invocation is TIMEOUT, a busy key gets 429", async () => {
+  const job = { id: "j", status: "succeeded", step: null, error: null, updatedAt: "" };
+  const host = createTestHost({
+    manifest,
+    db,
+    limits: { invocationMs: 20 },
+  });
+  const stuck = defineWorker({ functions: { "keys.make": () => new Promise(() => {}) } });
+  await expect(host.run(stuck, "keys.make")).rejects.toMatchObject({ code: "TIMEOUT" });
+  const slow = createTestHost({
+    manifest,
+    db,
+    actions: { "jobs.read": () => new Promise(() => {}) },
+    limits: { actionMs: 20 },
+  });
+  await expect(deplo.call("jobs.read", { jobId: "j" })).rejects.toMatchObject({ code: "TIMEOUT" });
+  expect(slow.calls.length).toBe(1);
+
+  const again = createTestHost({
+    manifest,
+    db,
+    actions: { "jobs.read": () => job },
+    limits: { perMinute: 2 },
+  });
+  const { secret } = await again.run<{ secret: string }>(worker, "keys.make");
+  for (let i = 0; i < 2; i++)
+    expect((await again.request(worker, "GET", "/v1/ping", { bearer: secret })).status).toBe(200);
+  const busy = await again.request(worker, "GET", "/v1/ping", { bearer: secret });
+  expect(busy).toMatchObject({ status: 429, body: { error: { code: "RATE_LIMITED" } } });
+  expect(Number(busy.headers?.["retry-after"])).toBeGreaterThan(0);
+  // Another key, or an open route from an address, counts on its own.
+  expect((await again.request(worker, "PUT", "/v1/items/1")).status).toBe(200);
+  const big = await again.request(worker, "PUT", "/v1/items/2", {
+    body: { x: "a".repeat(MAX_BODY_BYTES) },
+    ip: "198.51.100.9",
+  });
+  expect(big).toMatchObject({ status: 400, body: { error: { code: "BAD_INPUT" } } });
+});
+
 test("a page calls functions over its port and gets DeploErrors back", async () => {
   const { port1, port2 } = new MessageChannel();
   const init: Init = {
@@ -154,8 +193,10 @@ test("a page calls functions over its port and gets DeploErrors back", async () 
     teamId: null,
   };
   const ctx = connect(init, port1);
+  const sent: { type: string; path?: string; panel?: boolean }[] = [];
   port2.onmessage = (e) => {
     const m = e.data;
+    sent.push(m);
     if (m.type !== "request") return;
     port2.postMessage(
       m.name === "ok"
@@ -168,17 +209,20 @@ test("a page calls functions over its port and gets DeploErrors back", async () 
   expect(await ctx.fn("nope").catch((e) => e)).toMatchObject({ code: "FORBIDDEN" });
   expect(ctx.t("hi", { name: "Ada" })).toBe("Ciao Ada");
   expect(ctx.can("view_users")).toBe(true);
+  // A panel page leaves the frame; the page's own path stays.
+  ctx.navigate("/settings/platform/email", { panel: true });
+  await new Promise((r) => setTimeout(r, 10));
+  expect(sent.at(-1)).toMatchObject({ type: "navigate", panel: true });
+  expect(ctx.path).toBe("/");
   port1.close();
   port2.close();
 });
 
 test("instance info and partial inserts follow the contract", async () => {
   createTestHost({ manifest, db, instance: { name: "Acme Cloud" } });
-  expect(await deplo.instance()).toEqual({
-    url: "https://deplo.test",
-    name: "Acme Cloud",
-    locale: "en",
-  });
+  const info = await deplo.instance();
+  expect(info).toMatchObject({ url: "https://deplo.test", name: "Acme Cloud", locale: "en" });
+  expect(info.setup.map((s) => s.step)).toEqual(["branding", "appDomain", "email", "backups"]);
   await keys().insert({ id: "p", hash: "h" });
   expect(await keys().first({ id: "p" })).toEqual({ id: "p", hash: "h", hook: null, uses: 0 });
   await expect(keys().insert({ id: "q" })).rejects.toMatchObject({ code: "BAD_INPUT" });

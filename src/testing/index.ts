@@ -19,12 +19,16 @@ import type {
   Select,
   Where,
 } from "../v1/types.js";
-import type {
-  ContinuationContext,
-  RequestContext,
-  Response,
-  WaitFor,
-  WorkerDefinition,
+import {
+  ACTION_TIMEOUT_MS,
+  type ContinuationContext,
+  MAX_BODY_BYTES,
+  MAX_INVOCATION_MS,
+  type RequestContext,
+  type Response,
+  ROUTE_RATE_PER_MINUTE,
+  type WaitFor,
+  type WorkerDefinition,
 } from "../worker/index.js";
 
 type Action = (input: never) => unknown;
@@ -40,6 +44,22 @@ export interface TestHostOptions {
   instance?: Partial<InstanceInfo>;
   // How often a held request re-reads its job.
   pollMs?: number;
+  // Deplo's limits, shorter for a test.
+  limits?: { actionMs?: number; invocationMs?: number; perMinute?: number };
+}
+
+const DEFAULT_IP = "203.0.113.1";
+
+async function deadline<T>(work: () => T | Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new DeploError("TIMEOUT", `${what} took over ${ms} ms`)), ms);
+  });
+  try {
+    return await Promise.race([Promise.resolve().then(work), late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 const fail = (code: ErrorCode, message: string): never => {
@@ -216,6 +236,19 @@ export function createTestHost(opts: TestHostOptions) {
   const approved = new Map<string, Set<string>>();
   const calls: { action: string; input: unknown }[] = [];
   const fetches: FetchRequest[] = [];
+  const actionMs = opts.limits?.actionMs ?? ACTION_TIMEOUT_MS;
+  const invocationMs = opts.limits?.invocationMs ?? MAX_INVOCATION_MS;
+  const perMinute = opts.limits?.perMinute ?? ROUTE_RATE_PER_MINUTE;
+  // ponytail: fixed one-minute window per key; Deplo's own limiter is the real one.
+  const windows = new Map<string, { at: number; n: number }>();
+  const retryAfter = (key: string): number | null => {
+    const now = Date.now();
+    const w = windows.get(key);
+    if (!w || now - w.at >= 60_000) windows.set(key, { at: now, n: 1 });
+    else if (w.n >= perMinute) return Math.ceil((w.at + 60_000 - now) / 1000);
+    else w.n++;
+    return null;
+  };
 
   const allowedUrl = (raw: string) => {
     const url = new URL(raw);
@@ -264,10 +297,16 @@ export function createTestHost(opts: TestHostOptions) {
       ...opts.messages?.en,
       ...opts.messages?.[i.locale],
     }),
-    "instance.info": () => ({
+    "instance.info": (): InstanceInfo => ({
       url: "https://deplo.test",
       name: "Deplo",
       locale: "en",
+      setup: [
+        { step: "branding", done: true, path: "/settings/platform/branding" },
+        { step: "appDomain", done: true, path: "/settings/platform/domains" },
+        { step: "email", done: true, path: "/settings/platform/email" },
+        { step: "backups", done: true, path: "/settings/platform/backups" },
+      ],
       ...opts.instance,
     }),
   };
@@ -288,7 +327,7 @@ export function createTestHost(opts: TestHostOptions) {
         fail("FORBIDDEN", `${action} is not in the manifest`);
       const stub = opts.actions?.[action];
       if (!stub) fail("UNAVAILABLE", `no stub for ${action}`);
-      return (stub as Action)(input as never);
+      return deadline(() => (stub as Action)(input as never), actionMs, action);
     },
   };
   (globalThis as { __deplo?: unknown }).__deplo = bridge;
@@ -309,7 +348,7 @@ export function createTestHost(opts: TestHostOptions) {
       job = (await bridge.call("jobs.read", { jobId })) as JobState;
     }
     const c: ContinuationContext = { request: ctx, job, timedOut: job.status === "running", state };
-    return cont(c);
+    return deadline(() => cont(c), invocationMs, continuation);
   }
 
   return {
@@ -334,16 +373,17 @@ export function createTestHost(opts: TestHostOptions) {
     ): Promise<T> {
       if (!manifest.actions?.[name]) fail("NOT_FOUND", `no function "${name}" in the manifest`);
       const handler = worker.functions?.[name] ?? fail("INTERNAL", `no handler for "${name}"`);
-      return (await handler({
+      const ctx = {
         input,
         user: caller.user ?? { id: "usr_test", name: "Test" },
         teamId: caller.teamId ?? null,
         locale: caller.locale ?? "en",
-      })) as T;
+      };
+      return (await deadline(() => handler(ctx), invocationMs, name)) as T;
     },
     async schedule(worker: WorkerDefinition, id: string, firedAt = new Date().toISOString()) {
       const handler = worker.onSchedule?.[id] ?? fail("NOT_FOUND", `no schedule "${id}"`);
-      return handler({ scheduleId: id, firedAt, locale: "en" });
+      return deadline(() => handler({ scheduleId: id, firedAt, locale: "en" }), invocationMs, id);
     },
     // What /api/ext/<slug><path> does: route, bearer, handler, the long wait, errors as JSON.
     async request(
@@ -369,6 +409,15 @@ export function createTestHost(opts: TestHostOptions) {
         if (!row) return error("UNAUTHENTICATED", "missing or unknown key");
         auth = { table, id: String(row[primaryKey(opts.db as DbSchema, table) as string]) };
       }
+      // Rate before input, as the Giudice orders them.
+      const wait = retryAfter(auth ? `${auth.table}:${auth.id}` : (init.ip ?? DEFAULT_IP));
+      if (wait !== null)
+        return {
+          ...error("RATE_LIMITED", `over ${perMinute} requests a minute`),
+          headers: { "retry-after": String(wait) },
+        };
+      if (JSON.stringify(init.body ?? null).length > MAX_BODY_BYTES)
+        return error("BAD_INPUT", `the body is over ${MAX_BODY_BYTES / 1024} KiB`);
       const ctx: RequestContext = {
         method,
         path: u.pathname,
@@ -379,13 +428,14 @@ export function createTestHost(opts: TestHostOptions) {
         ),
         body: init.body ?? null,
         auth,
-        ip: init.ip ?? "203.0.113.1",
+        ip: init.ip ?? DEFAULT_IP,
         receivedAt: new Date().toISOString(),
       };
       const handler = worker.routes?.[`${method} ${route.path}`];
       if (!handler) return error("INTERNAL", `no handler for ${method} ${route.path}`);
       try {
-        return await answer(worker, ctx, await handler(ctx));
+        const out = await deadline(() => handler(ctx), invocationMs, `${method} ${route.path}`);
+        return await answer(worker, ctx, out);
       } catch (e) {
         const d = DeploError.from(e);
         return error(d.code, d.message);

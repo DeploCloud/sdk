@@ -151,5 +151,6 @@ test("format: placeholders and plurals", () => {
 test("a page's forms fire submit but can send nothing anywhere", () => {
   expect(FRAME_SANDBOX.split(" ").sort()).toEqual(["allow-forms", "allow-scripts"]);
   expect(frameCsp("https://ext.deplo.test")).toContain("form-action 'none'");
+  expect(frameCsp("https://ext.deplo.test")).toContain(`sandbox ${FRAME_SANDBOX}`);
   expect(FRAME_SANDBOX).not.toContain("allow-same-origin");
 });
