@@ -1,10 +1,13 @@
-// Deplo's API codes plus TIMEOUT; the message is not contract.
+// Deplo's API codes that can reach an extension, plus TIMEOUT; the message is not contract.
+// TWO_FACTOR_REQUIRED and GITHUB_LIMITED never do: no badge has 2FA, no v1 action reaches GitHub.
 export const ERROR_CODES = [
   "NOT_FOUND",
   "FORBIDDEN",
   "BAD_INPUT",
   "CONFLICT",
   "RATE_LIMITED",
+  "SERVER_UNREACHABLE",
+  "SERVER_OUTDATED",
   "UNAVAILABLE",
   "TIMEOUT",
   "INTERNAL",
@@ -20,6 +23,8 @@ export const HTTP_STATUS: Record<ErrorCode | "UNAUTHENTICATED", number> = {
   CONFLICT: 409,
   RATE_LIMITED: 429,
   INTERNAL: 500,
+  SERVER_UNREACHABLE: 503,
+  SERVER_OUTDATED: 503,
   UNAVAILABLE: 503,
   TIMEOUT: 504,
 };
