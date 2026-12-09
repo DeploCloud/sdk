@@ -15,6 +15,12 @@ export default defineWorker({
   onEvent: {
     "deployment.succeeded": (ctx) => ({ ctx }),
   },
+  slots: {
+    "app.sidebar": (ctx) => ({
+      kind: "badges",
+      items: [{ label: "Debug", value: ctx.appId ?? "no app", tone: "neutral" }],
+    }),
+  },
   functions: {
     "debug.inspect_app": async (ctx) => ({
       ctx,

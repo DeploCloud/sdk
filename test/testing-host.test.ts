@@ -140,7 +140,13 @@ test("routes: the bearer is checked against a hash column before the worker runs
 
 test("a held request answers through its continuation, settled or timed out", async () => {
   let reads = 0;
-  const job = (status: string) => ({ id: "j", status, step: null, error: null, updatedAt: "" });
+  const job = (status: string) => ({
+    id: "j",
+    status,
+    step: null,
+    error: null,
+    updatedAt: "2026-12-10T00:00:00.000Z",
+  });
   const host = createTestHost({
     manifest,
     db,
@@ -155,7 +161,13 @@ test("a held request answers through its continuation, settled or timed out", as
 });
 
 test("limits: a slow action or invocation is TIMEOUT, a busy key gets 429", async () => {
-  const job = { id: "j", status: "succeeded", step: null, error: null, updatedAt: "" };
+  const job = {
+    id: "j",
+    status: "succeeded",
+    step: null,
+    error: null,
+    updatedAt: "2026-12-10T00:00:00.000Z",
+  };
   const host = createTestHost({
     manifest,
     db,

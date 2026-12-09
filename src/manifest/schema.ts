@@ -7,6 +7,8 @@ import {
   PROFILES,
   parsePermission,
 } from "../v1/catalog.js";
+import { isEvent } from "../v1/events.js";
+import { isSlot } from "../v1/slots.js";
 
 export const SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
@@ -142,6 +144,15 @@ export const manifestSchema = z
       if (m.settings?.[p.arg as string]?.type !== "url")
         issue(`net.fetch.configurable needs a url setting "${p.arg}"`, ["permissions"]);
     }
+
+    parsed.forEach((p, i) => {
+      if (p?.name === "events.subscribe" && !isEvent(p.arg as string))
+        issue(`no Deplo event "${p.arg}"`, ["permissions", i]);
+      if (p?.name === "ui.slot" && !isSlot(p.arg as string))
+        issue(`no slot "${p.arg}"`, ["permissions", i]);
+    });
+    if (parsed.some((p) => p?.name === "events.subscribe" || p?.name === "ui.slot") && !m.worker)
+      issue("events and slots are answered by a worker", ["worker"]);
 
     if (m.schedules?.length && !has("cron"))
       issue('schedules need the "cron" permission', ["schedules"]);

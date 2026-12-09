@@ -183,8 +183,8 @@ them for a test. A route with a spec must answer what the spec says: any other s
 | `build` | Bundles, writes `checksums.sha256` and the `.depx`, then checks it. |
 
 The checks run in Deplo's order and stop at the first failure: sizes, paths, checksums, manifest,
-`static/` files, static analysis (`eval`, `new Function`, remote imports). Slot and event names are
-checked for shape only; Deplo checks that they exist. `db/schema.json` and every
+`static/` files, static analysis (`eval`, `new Function`, remote imports). Slot and event names must
+be in the `v1` catalogs (`SLOTS`, `EVENTS`), and the worker answers each one. `db/schema.json` and every
 `locales/<lang>.json` are checked too: a message English lacks, or a `{placeholder}` English does
 not use, fails; a message a language lacks falls back to English.
 

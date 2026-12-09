@@ -1,12 +1,15 @@
 import { createClient, type DeploClient } from "../v1/client.js";
 import { DeploError } from "../v1/errors.js";
+import type { SlotContent, SlotContext, SlotName } from "../v1/slots.js";
 import type { JobState } from "../v1/types.js";
 
 export { LOCALES, type Locale } from "../manifest/locales.js";
 export type { ActionName, InstanceActionName } from "../v1/catalog.js";
 export type { DeploClient, Table } from "../v1/client.js";
 export { DeploError, ERROR_CODES, type ErrorCode, HTTP_STATUS } from "../v1/errors.js";
+export { EVENTS, type EventName, type EventPayload } from "../v1/events.js";
 export { format, type Params, type Translate, translator } from "../v1/i18n.js";
+export { SLOTS, type SlotContent, type SlotContext, type SlotName } from "../v1/slots.js";
 export type * from "../v1/types.js";
 
 // The one function the Extension Host puts in the runtime.
@@ -151,6 +154,8 @@ export interface WorkerDefinition {
   // Keyed "METHOD /path", exactly as the manifest's routes.
   routes?: Record<string, RouteHandler>;
   continuations?: Record<string, Handler<ContinuationContext, Response>>;
+  // Keyed by the slot of each "ui.slot: <name>" permission.
+  slots?: Partial<Record<SlotName, Handler<SlotContext, SlotContent>>>;
 }
 
 // The worker module's default export; the host reads the handlers from it.

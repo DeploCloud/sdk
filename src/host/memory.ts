@@ -201,7 +201,10 @@ export function memoryLog(): DecisionLog & { rows: DecisionRow[]; all: Run[] } {
   };
 }
 
-export function memoryHostStore(): HostStore & { log: ReturnType<typeof memoryLog> } {
+export function memoryHostStore(): Omit<HostStore, "log" | "ext"> & {
+  log: ReturnType<typeof memoryLog>;
+  ext(slug: string, db: DbSchema | null): ReturnType<typeof memoryExtStore>;
+} {
   const kv = new Map<string, string>();
   const leases = new Map<string, number>();
   const exts = new Map<string, ReturnType<typeof memoryExtStore>>();

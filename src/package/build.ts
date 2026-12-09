@@ -132,6 +132,14 @@ async function checkHandlers(m: Manifest, code: Uint8Array): Promise<WorkerDefin
         .filter((p) => p?.name === "events.subscribe")
         .map((p) => p?.arg as string),
     ],
+    [
+      "slots",
+      Object.keys(w.slots ?? {}),
+      m.permissions
+        .map(parsePermission)
+        .filter((p) => p?.name === "ui.slot")
+        .map((p) => p?.arg as string),
+    ],
   ];
   for (const [what, has, declared] of want)
     if (!same(has, declared))

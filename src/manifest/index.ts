@@ -2,6 +2,7 @@ export { type CheckResult, checkPackage, checksumsFile, sha256 } from "../packag
 export { type CheckStep, PackageError } from "../package/error.js";
 export { LIMITS } from "../package/limits.js";
 export { openApi } from "../package/openapi.js";
+export { generateSigningKey, type SigningKey, signDepx, signedBy } from "../package/sign.js";
 export { readDepx, writeDepx } from "../package/zip.js";
 export {
   ACTIONS,

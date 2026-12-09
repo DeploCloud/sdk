@@ -30,20 +30,23 @@ export class WorkerFault extends DeploError {
 }
 
 const als = new AsyncLocalStorage<Bridge>();
-let installed = false;
+let ambient: Bridge | null = null;
+const global = {
+  call(action: string, input: unknown) {
+    const b = als.getStore() ?? ambient;
+    if (!b) throw new Error("No Deplo bridge: this code runs only inside the Extension Host");
+    return b(action, input);
+  },
+};
 
 // For tests: the worker module runs in this process, with the same dispatch QuickJS runs.
-export function inProcessRuntime(workers: Record<string, WorkerDefinition>): Runtime {
-  if (!installed) {
-    installed = true;
-    (globalThis as { __deplo?: unknown }).__deplo = {
-      call(action: string, input: unknown) {
-        const b = als.getStore();
-        if (!b) throw new Error("No Deplo bridge: this code runs only inside the Extension Host");
-        return b(action, input);
-      },
-    };
-  }
+// outside: the bridge for code a test calls outside any run (the latest runtime's wins).
+export function inProcessRuntime(
+  workers: Record<string, WorkerDefinition>,
+  outside?: Bridge,
+): Runtime {
+  (globalThis as { __deplo?: unknown }).__deplo = global;
+  if (outside) ambient = outside;
   return {
     async load() {},
     async invoke(slug, call, bridge) {
