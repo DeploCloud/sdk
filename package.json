@@ -28,6 +28,10 @@
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js"
+    },
+    "./host": {
+      "types": "./dist/host/index.d.ts",
+      "import": "./dist/host/index.js"
     }
   },
   "files": [
@@ -37,7 +41,7 @@
     "node": ">=20.16"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli/index.js",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/host/runtime/qjs-wasi.wasm dist/host/runtime/ && chmod +x dist/cli/index.js",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "test": "bun run build && bun test"
