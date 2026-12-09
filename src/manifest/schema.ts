@@ -1,11 +1,22 @@
 import * as z from "zod";
-import { DEPLO_CAPABILITIES, NEVER_GRANTED, parsePermission } from "../v1/catalog.js";
+import {
+  DEPLO_CAPABILITIES,
+  DEPLO_INSTANCE_PERMISSIONS,
+  INSTANCE_ACTIONS,
+  NEVER_GRANTED,
+  PROFILES,
+  parsePermission,
+} from "../v1/catalog.js";
 
 export const SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
 // Five fields and no seconds, so nothing runs more than once a minute.
 const CRON = /^\S+( \S+){4}$/;
 const MAX_DESTINATIONS = 5;
+
+const ROUTE_PATH = /^(\/([A-Za-z0-9._~-]+|\{[a-z][A-Za-z0-9]*\}))+$/;
+const PAGE_PATH = /^\/([a-z0-9-]+(\/[a-z0-9-]+)*)?$/;
+export const HTTP_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 const semver = z.string().regex(SEMVER, "must be MAJOR.MINOR.PATCH[-prerelease]");
 const under = (dir: string) =>
@@ -59,13 +70,43 @@ export const manifestSchema = z
         }),
       )
       .optional(),
+    profile: z.enum(PROFILES).optional(),
+    // Inbound HTTP under /api/ext/<slug>; a bearer is checked by Deplo against a hash column.
+    routes: z
+      .array(
+        z.strictObject({
+          method: z.enum(HTTP_METHODS),
+          path: z.string().regex(ROUTE_PATH, "must be a path like /v1/items/{itemId}"),
+          auth: z
+            .strictObject({
+              bearer: z
+                .string()
+                .regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/, "must be table.column"),
+            })
+            .optional(),
+        }),
+      )
+      .optional(),
     ui: z
       .strictObject({
         entry: under("dist"),
         styles: under("dist").optional(),
         icon: under("static").optional(),
+        // team: the team sidebar; instance: the staff navigation, outside any team.
+        area: z.enum(["team", "instance"]).default("team"),
+        home: z.string().regex(PAGE_PATH).optional(),
         pages: z
-          .array(z.strictObject({ path: z.string().startsWith("/"), title: z.string().min(1) }))
+          .array(
+            z.strictObject({
+              path: z.string().regex(PAGE_PATH, "must be a fixed path like /items"),
+              title: z.string().min(1).max(64),
+              icon: z
+                .string()
+                .regex(/^[a-z0-9]+(-[a-z0-9]+)*$/, "must be an icon name")
+                .optional(),
+              permission: z.string().optional(),
+            }),
+          )
           .min(1),
       })
       .optional(),
@@ -93,9 +134,7 @@ export const manifestSchema = z
       issue("lists a permission twice", ["permissions"]);
     const has = (name: string) => parsed.some((p) => p?.name === name);
 
-    const destinations = parsed.filter(
-      (p) => p?.name === "net.fetch" || p?.name === "net.fetch.configurable",
-    ).length;
+    const destinations = parsed.filter((p) => p?.name.startsWith("net.fetch")).length;
     if (destinations > MAX_DESTINATIONS)
       issue(`at most ${MAX_DESTINATIONS} outbound destinations`, ["permissions"]);
     for (const p of parsed) {
@@ -119,13 +158,45 @@ export const manifestSchema = z
     });
     const never = new Set<string>(NEVER_GRANTED);
     const capabilities = new Set<string>(DEPLO_CAPABILITIES.filter((c) => !never.has(c)));
-    for (const [fn, perm] of Object.entries(m.actions ?? {})) {
-      if (never.has(perm)) issue(`"${perm}" is never granted to an extension`, ["actions", fn]);
-      else if (!own.has(perm) && !capabilities.has(perm))
-        issue(`"${perm}" is neither a declared user permission nor a Deplo capability`, [
-          "actions",
-          fn,
-        ]);
+    const instance = new Set<string>(DEPLO_INSTANCE_PERMISSIONS);
+    const guard = (perm: string, path: (string | number)[]) => {
+      if (never.has(perm)) issue(`"${perm}" is never granted to an extension`, path);
+      else if (!own.has(perm) && !capabilities.has(perm) && !instance.has(perm))
+        issue(`"${perm}" is not a declared user permission nor a Deplo permission`, path);
+    };
+    for (const [fn, perm] of Object.entries(m.actions ?? {})) guard(perm, ["actions", fn]);
+
+    const instanceActions = new Set<string>(INSTANCE_ACTIONS);
+    if (!m.profile && m.permissions.some((p) => instanceActions.has(p)))
+      issue("instance actions need a profile: only a preinstalled extension holds them", [
+        "permissions",
+      ]);
+
+    const keys = (m.routes ?? []).map((r) => `${r.method} ${r.path}`);
+    if (new Set(keys).size !== keys.length) issue("a route is declared twice", ["routes"]);
+    if (m.routes?.length && !has("http.inbound"))
+      issue('routes need the "http.inbound" permission', ["routes"]);
+    m.routes?.forEach((r, i) => {
+      const params = [...r.path.matchAll(/\{(\w+)\}/g)].map((x) => x[1]);
+      if (new Set(params).size !== params.length)
+        issue("a path parameter is named twice", ["routes", i, "path"]);
+    });
+
+    if (m.ui) {
+      const paths = m.ui.pages.map((p) => p.path);
+      if (new Set(paths).size !== paths.length) issue("a page is declared twice", ["ui", "pages"]);
+      if (m.ui.home && m.ui.area !== "instance")
+        issue("only the instance area has a home", ["ui", "home"]);
+      if (m.ui.home && !paths.includes(m.ui.home)) issue("home must be a page", ["ui", "home"]);
+      const reach = new Map(m.user_permissions?.map((u) => [u.name, u.reach]));
+      m.ui.pages.forEach((p, i) => {
+        if (!p.permission) return;
+        guard(p.permission, ["ui", "pages", i, "permission"]);
+        // Staff pages live outside any team, so a team permission could never open them.
+        const outside = reach.get(p.permission) === "instance" || instance.has(p.permission);
+        if (m.ui?.area === "instance" && !outside)
+          issue("an instance page needs an instance permission", ["ui", "pages", i, "permission"]);
+      });
     }
   });
 

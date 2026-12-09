@@ -6,12 +6,27 @@ export {
   ACTIONS,
   type ActionName,
   DEPLO_CAPABILITIES,
+  DEPLO_INSTANCE_PERMISSIONS,
   EXTENSION_PERMISSIONS,
+  INSTANCE_ACTIONS,
+  type InstanceActionName,
   NEVER_GRANTED,
   PARAMETRIZED_PERMISSIONS,
+  PROFILES,
   parsePermission,
 } from "../v1/catalog.js";
 export {
+  COLUMN_TYPES,
+  type ColumnType,
+  type DbSchema,
+  dbSchema,
+  diffDbSchema,
+  parseDbSchema,
+  primaryKey,
+} from "./db.js";
+export { LOCALES, type Locale, localeProblems, manifestKeys, placeholders } from "./locales.js";
+export {
+  HTTP_METHODS,
   type Manifest,
   type ManifestInput,
   manifestSchema,

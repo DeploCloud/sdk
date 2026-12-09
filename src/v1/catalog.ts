@@ -59,13 +59,52 @@ export const ACTIONS = [
 ] as const;
 export type ActionName = (typeof ACTIONS)[number];
 
+// Instance-wide actions of the engine: only for a DeploCloud extension a profile preinstalls.
+export const INSTANCE_ACTIONS = [
+  "users.provision",
+  "users.update",
+  "users.activation_link",
+  "users.sso_link",
+  "teams.provision",
+  "teams.quota.write",
+  "apps.provision_template",
+  "apps.limits.write",
+  "jobs.read",
+  "services.read",
+  "services.suspend",
+  "services.unsuspend",
+  "services.terminate",
+  "services.cancel_termination",
+  "placement.pick",
+  "ip.assign",
+  "ip.release",
+  "ip.pool.read",
+  "ip.pool.write",
+  "servers.capacity.read",
+  "usage.read",
+  "abuse.lookup",
+  "email.send",
+] as const;
+export type InstanceActionName = (typeof INSTANCE_ACTIONS)[number];
+
+// Instance profiles chosen at install time; a profile preinstalls its DeploCloud extensions.
+export const PROFILES = ["hosting"] as const;
+
 // Permissions that touch nothing in Deplo, only the extension's own sandbox.
-export const EXTENSION_PERMISSIONS = ["storage.read", "storage.write", "cron", "ui.toast"] as const;
+export const EXTENSION_PERMISSIONS = [
+  "storage.read",
+  "storage.write",
+  "cron",
+  "ui.toast",
+  "http.inbound",
+] as const;
 
 // Written as "<name>: <argument>", e.g. "net.fetch: hooks.slack.com".
+// net.fetch.approved names a purpose; each address under it is approved by a person, natively.
 export const PARAMETRIZED_PERMISSIONS = [
   "net.fetch",
   "net.fetch.configurable",
+  "net.fetch.approved",
   "events.subscribe",
   "ui.slot",
 ] as const;
@@ -120,6 +159,25 @@ export const DEPLO_CAPABILITIES = [
   "delete_team",
 ] as const;
 
+// Deplo's instance permissions (instance roles), usable as the permission of a function.
+export const DEPLO_INSTANCE_PERMISSIONS = [
+  "view_servers",
+  "manage_servers",
+  "manage_ip_pool",
+  "view_users",
+  "manage_users",
+  "manage_team_limits",
+  "manage_services",
+  "view_abuse_logs",
+  "manage_instance_settings",
+  "manage_branding",
+  "manage_extensions",
+  "deplo_move",
+  "view_staff",
+  "manage_staff",
+  "view_staff_log",
+] as const;
+
 // Never usable by an extension, not even as the permission of a function (extension-permissions.md section 4).
 export const NEVER_GRANTED = [
   "manage_members",
@@ -133,7 +191,7 @@ export const NEVER_GRANTED = [
   "move_databases",
 ] as const satisfies readonly (typeof DEPLO_CAPABILITIES)[number][];
 
-const PLAIN = new Set<string>([...ACTIONS, ...EXTENSION_PERMISSIONS]);
+const PLAIN = new Set<string>([...ACTIONS, ...INSTANCE_ACTIONS, ...EXTENSION_PERMISSIONS]);
 const ARG = /^[A-Za-z0-9._:/*-]+$/;
 
 // Splits "net.fetch: example.com" into its name and argument; null when the permission is unknown.

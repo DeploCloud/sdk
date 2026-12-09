@@ -1,8 +1,11 @@
-import { type ActionName, type DeploClient, defineUI } from "@deplocloud/sdk/ui";
-import { probe, READS, type Result, runAll } from "./probe.js";
+import { defineUI, type UIContext } from "@deplocloud/sdk/ui";
+import { READS, type Result } from "./probe.js";
 
-// Declared in the manifest, but the 0.1 SDK has no API for them yet.
-const NO_API_YET = ["storage.read", "storage.write", "ui.toast", "net.fetch", "settings"];
+// A page reaches Deplo only through the worker's functions (ADR-0053 section 3).
+const runAll = (ctx: UIContext) =>
+  ctx.fn<{ results: Result[] }>("debug.run_all").then((r) => r.results);
+const probe = (ctx: UIContext, action: string, input: Record<string, unknown>) =>
+  ctx.fn<{ result: Result }>("debug.call", { action, input }).then((r) => r.result);
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -42,24 +45,19 @@ function table(results: Result[]): HTMLElement {
   );
 }
 
-function probesPage(root: HTMLElement, deplo: DeploClient) {
+function probesPage(root: HTMLElement, ctx: UIContext) {
   const result = el("div");
   const run = el("button", "Run every read probe");
   run.onclick = async () => {
     run.disabled = true;
     result.replaceChildren(el("p", "Running"));
-    result.replaceChildren(table(await runAll(deplo)));
+    result.replaceChildren(table(await runAll(ctx)));
     run.disabled = false;
   };
-  root.append(
-    el("h1", "Probes"),
-    run,
-    result,
-    el("p", `No SDK API yet for: ${NO_API_YET.join(", ")}.`),
-  );
+  root.append(el("h1", "Probes"), run, result);
 }
 
-function callPage(root: HTMLElement, deplo: DeploClient) {
+function callPage(root: HTMLElement, ctx: UIContext) {
   const action = el("input");
   action.placeholder = "apps.read";
   action.setAttribute("list", "reads");
@@ -75,7 +73,7 @@ function callPage(root: HTMLElement, deplo: DeploClient) {
   const result = el("div");
   const call = el("button", "Call");
   call.onclick = async () => {
-    const name = action.value.trim() as ActionName;
+    const name = action.value.trim();
     if (!(READS as readonly string[]).includes(name) && !sure.checked) {
       result.replaceChildren(el("p", `${name} is not a read: tick the box to run it.`));
       return;
@@ -87,7 +85,7 @@ function callPage(root: HTMLElement, deplo: DeploClient) {
       result.replaceChildren(el("p", "Input is not valid JSON."));
       return;
     }
-    result.replaceChildren(table([await probe(deplo, name, args)]));
+    result.replaceChildren(table([await probe(ctx, name, args)]));
   };
   root.append(
     el("h1", "Call an action"),
@@ -101,7 +99,7 @@ function callPage(root: HTMLElement, deplo: DeploClient) {
 }
 
 // Re-renders when the Shell sends a new theme, to check the live switch.
-function contextPage(root: HTMLElement, path: string) {
+function contextPage(root: HTMLElement, ctx: UIContext) {
   const box = el("div");
   const render = () => {
     const s = document.documentElement.style;
@@ -109,7 +107,7 @@ function contextPage(root: HTMLElement, path: string) {
       .filter((k) => k.startsWith("--"))
       .sort();
     box.replaceChildren(
-      el("p", `path: ${path}`),
+      el("p", `path: ${ctx.path}, locale: ${ctx.locale}, brand: ${ctx.brand.name}`),
       el("p", `color-scheme: ${s.colorScheme || "(unset)"}`),
       el(
         "table",
@@ -127,9 +125,9 @@ function contextPage(root: HTMLElement, path: string) {
 }
 
 defineUI({
-  mount(root, { deplo, path }) {
-    if (path === "/call") callPage(root, deplo);
-    else if (path === "/context") contextPage(root, path);
-    else probesPage(root, deplo);
+  mount(root, ctx) {
+    if (ctx.path === "/call") callPage(root, ctx);
+    else if (ctx.path === "/context") contextPage(root, ctx);
+    else probesPage(root, ctx);
   },
 });

@@ -1,4 +1,12 @@
-export type CheckStep = "size" | "paths" | "checksums" | "manifest" | "static" | "analysis";
+export type CheckStep =
+  | "size"
+  | "paths"
+  | "checksums"
+  | "manifest"
+  | "locales"
+  | "db"
+  | "static"
+  | "analysis";
 
 export class PackageError extends Error {
   readonly step: CheckStep;

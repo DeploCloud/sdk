@@ -74,5 +74,5 @@ test("a declared entry that is missing fails the manifest", () => {
 });
 
 test("db/ is part of the package layout", () => {
-  expect(stepOf(writeDepx(pkg({ "db/schema.json": "{}" })))).toBe("ok");
+  expect(stepOf(writeDepx(pkg({ "db/schema.json": '{"tables":{}}' })))).toBe("ok");
 });

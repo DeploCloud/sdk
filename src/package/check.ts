@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { type DbSchema, parseDbSchema } from "../manifest/db.js";
+import { localeProblems } from "../manifest/locales.js";
 import { type Manifest, parseManifest } from "../manifest/schema.js";
 import { PackageError } from "./error.js";
 import { LIMITS } from "./limits.js";
@@ -65,6 +67,49 @@ function checkManifest(files: Map<string, Uint8Array>): Manifest {
   return m;
 }
 
+function parseJson(step: "locales" | "db", name: string, b: Uint8Array): unknown {
+  try {
+    return JSON.parse(text(b));
+  } catch {
+    throw new PackageError(step, `${name} is not valid JSON`);
+  }
+}
+
+function checkLocales(m: Manifest, files: Map<string, Uint8Array>): void {
+  const locales = new Map<string, unknown>();
+  for (const [name, b] of files)
+    if (name.startsWith("locales/")) locales.set(name, parseJson("locales", name, b));
+  const problem = localeProblems(m, locales)[0];
+  if (problem) throw new PackageError("locales", problem);
+}
+
+function checkDb(m: Manifest, files: Map<string, Uint8Array>): DbSchema | null {
+  const extra = [...files.keys()].find((k) => k.startsWith("db/") && k !== "db/schema.json");
+  if (extra) throw new PackageError("db", `"${extra}": db/ holds only schema.json`);
+  const raw = files.get("db/schema.json");
+  let db: DbSchema | null = null;
+  if (raw) {
+    try {
+      db = parseDbSchema(parseJson("db", "db/schema.json", raw));
+    } catch (e) {
+      throw new PackageError("db", (e as Error).message);
+    }
+    if (!m.permissions.some((p) => p === "storage.read" || p === "storage.write"))
+      throw new PackageError("db", "tables need the storage.read or storage.write permission");
+  }
+  for (const r of m.routes ?? []) {
+    if (!r.auth) continue;
+    const [t, c] = r.auth.bearer.split(".") as [string, string];
+    const col = db?.tables[t]?.columns[c];
+    if (col?.type !== "text")
+      throw new PackageError(
+        "db",
+        `${r.method} ${r.path}: "${r.auth.bearer}" is not a text column`,
+      );
+  }
+  return db;
+}
+
 const MAGIC: Record<string, (b: Uint8Array) => boolean> = {
   png: (b) => b[0] === 0x89 && text(b.subarray(1, 4)) === "PNG",
   jpg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
@@ -116,6 +161,7 @@ function checkAnalysis(files: Map<string, Uint8Array>): void {
 
 export interface CheckResult {
   manifest: Manifest;
+  db: DbSchema | null;
   files: Map<string, Uint8Array>;
   // The signature is Deplo's job; check never claims a package is verified.
   signed: boolean;
@@ -126,7 +172,9 @@ export function checkPackage(zip: Uint8Array): CheckResult {
   const files = readDepx(zip);
   checkChecksums(files);
   const manifest = checkManifest(files);
+  checkLocales(manifest, files);
+  const db = checkDb(manifest, files);
   checkStatic(files);
   checkAnalysis(files);
-  return { manifest, files, signed: files.has("signature.sig") };
+  return { manifest, db, files, signed: files.has("signature.sig") };
 }
