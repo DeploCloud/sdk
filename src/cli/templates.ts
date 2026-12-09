@@ -21,6 +21,7 @@ function manifest(o: InitOptions): string {
     compat: { apiVersion: "v1", deploMin: "0.9.0", deploMax: null },
     permissions: ["apps.list", ...(o.worker ? ["cron"] : [])],
   };
+  if (o.worker && o.ui) m.actions = { "apps.down": "view" };
   if (o.worker) m.schedules = [{ id: "tick", cron: "*/5 * * * *" }];
   if (o.ui)
     m.ui = {
@@ -38,31 +39,46 @@ function manifest(o: InitOptions): string {
   return `${JSON.stringify(m, null, 2)}\n`;
 }
 
-const WORKER = `import { defineWorker, deplo } from "@deplocloud/sdk";
+const worker = (ui: boolean) => `import { defineWorker, deplo } from "@deplocloud/sdk";
 
-export default defineWorker({
+const down = async () =>
+  (await deplo.apps.list({ limit: 50 })).filter((a) => a.status === "error");
+
+export default defineWorker({${
+  ui
+    ? `
+  // What the page may call; the manifest's actions map each to a permission.
+  functions: { "apps.down": down },`
+    : ""
+}
   onSchedule: {
     async tick() {
-      const apps = await deplo.apps.list({ limit: 50 });
-      const down = apps.filter((a) => a.status === "error");
-      return { checked: apps.length, down: down.length };
+      return { down: (await down()).length };
     },
   },
 });
 `;
 
-const UI = `import { defineUI } from "@deplocloud/sdk/ui";
+// A page reaches Deplo only through the worker's functions.
+const ui = (worker: boolean) =>
+  worker
+    ? `import type { App } from "@deplocloud/sdk";
+import { defineUI } from "@deplocloud/sdk/ui";
 
 defineUI({
-  async mount(root, { deplo }) {
-    const apps = await deplo.apps.list();
-    const list = document.createElement("ul");
-    for (const app of apps) {
-      const item = document.createElement("li");
-      item.textContent = \`\${app.name}: \${app.status}\`;
-      list.append(item);
-    }
-    root.replaceChildren(list);
+  async mount(root, ui) {
+    const down = await ui.fn<App[]>("apps.down");
+    root.textContent = down.length
+      ? \`Down: \${down.map((a) => a.name).join(", ")}\`
+      : \`All apps are up, \${ui.user.name}.\`;
+  },
+});
+`
+    : `import { defineUI } from "@deplocloud/sdk/ui";
+
+defineUI({
+  mount(root, ui) {
+    root.textContent = \`Hello, \${ui.user.name}.\`;
   },
 });
 `;
@@ -110,9 +126,9 @@ export function projectFiles(o: InitOptions): Record<string, string> {
     "tsconfig.json": TSCONFIG,
     ".gitignore": "node_modules\n*.depx\n",
   };
-  if (o.worker) files["src/worker.ts"] = WORKER;
+  if (o.worker) files["src/worker.ts"] = worker(o.ui);
   if (o.ui) {
-    files["src/ui.ts"] = UI;
+    files["src/ui.ts"] = ui(o.worker);
     files["src/style.css"] = STYLE;
   }
   return files;

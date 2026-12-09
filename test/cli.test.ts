@@ -17,6 +17,8 @@ test("init, check and build produce a valid ES2020 package", () => {
   mkdirSync(join(root, "node_modules/@deplocloud"), { recursive: true });
   symlinkSync(resolve("."), join(root, "node_modules/@deplocloud/sdk"));
 
+  // The templates compile against the SDK they name.
+  execFileSync(resolve("node_modules/.bin/tsc"), ["-p", root], { encoding: "utf8" });
   expect(run(root, "check")).toContain("all checks passed");
   expect(run(root, "build")).toContain("hello-world-0.1.0.depx");
   const r = checkPackage(new Uint8Array(readFileSync(join(root, "hello-world-0.1.0.depx"))));
@@ -29,6 +31,16 @@ test("init, check and build produce a valid ES2020 package", () => {
   ]);
   const worker = new TextDecoder().decode(r.files.get("worker/index.mjs"));
   expect(worker).not.toContain("import ");
+}, 30_000);
+
+test("a page alone compiles too", () => {
+  const dir = mkdtempSync(join(tmpdir(), "deplo-ext-"));
+  run(dir, "init", "just-a-page", "--no-worker");
+  const root = join(dir, "just-a-page");
+  mkdirSync(join(root, "node_modules/@deplocloud"), { recursive: true });
+  symlinkSync(resolve("."), join(root, "node_modules/@deplocloud/sdk"));
+  execFileSync(resolve("node_modules/.bin/tsc"), ["-p", root], { encoding: "utf8" });
+  expect(run(root, "build")).toContain("just-a-page-0.1.0.depx");
 }, 30_000);
 
 test("init refuses a bad slug", () => {
