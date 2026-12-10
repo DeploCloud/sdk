@@ -17,6 +17,7 @@ Usage:
   deplo-ext build                                 build <slug>-<version>.depx
   deplo-ext keygen <name>                         write <name>.key (private) and print the public key
   deplo-ext sign <file.depx> <name>.key           sign a package offline, in place
+  deplo-ext dev                                   run this extension on a local Extension Host (Bun)
   deplo-ext serve                                 run extensions beside a Deplo (Bun, see README)
 
 Options:
@@ -81,6 +82,7 @@ async function main(argv: string[]): Promise<string> {
     writeFileSync(arg, signed);
     return `Signed ${arg}: ${checkPackage(signed).signed ? "signature present" : "no signature"}`;
   }
+  if (cmd === "dev") return (await import("../serve/dev.js")).runDev(process.cwd());
   if (cmd === "serve")
     return (await import("../serve/index.js")).runServe(process.argv[1] as string);
   if (cmd === "__host") {
