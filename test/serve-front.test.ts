@@ -86,5 +86,6 @@ test("signing out ends the session", async () => {
   const cookie = await signIn("tok_admin");
   expect((await req("GET", "/session", { cookie })).status).toBe(200);
   await req("DELETE", "/session", { cookie });
-  expect((await req("GET", "/session", { cookie })).status).toBe(403);
+  expect(await (await req("GET", "/session", { cookie })).json()).toBeNull();
+  expect((await req("GET", "/admin/extensions", { cookie })).status).toBe(403);
 });

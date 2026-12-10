@@ -216,8 +216,12 @@ export function front(o: FrontOptions) {
       const cookie = `ext_sid=${sid}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_MS / 1000}${secure ? "; Secure" : ""}`;
       return json(200, p, { "set-cookie": cookie });
     }
+    // Signed out is an answer, not an error: the Shell asks on every load.
     if (path === "/session" && m === "GET")
-      return json(200, { ...(await person(req)), brand: o.brand });
+      return person(req).then(
+        (p) => json(200, { ...p, brand: o.brand }),
+        (e) => (e instanceof DeploError && e.code === "FORBIDDEN" ? json(200, null) : fail(e)),
+      );
     if (path === "/session" && m === "DELETE") {
       const sid = /(?:^|;\s*)ext_sid=([\w-]+)/.exec(req.headers.get("cookie") ?? "")?.[1];
       if (sid) sessions.delete(sid);

@@ -91,7 +91,8 @@ async function login() {
 }
 
 async function start() {
-  try { me = await api("/session"); } catch { return login(); }
+  me = await api("/session").catch(() => null);
+  if (!me) return login();
   team = localStorage.getItem("team") || me.teams[0]?.id || null;
   if (!me.teams.some((t) => t.id === team)) team = me.teams[0]?.id || null;
   nav = await api("/shell/nav" + (team ? "?team=" + team : ""));
