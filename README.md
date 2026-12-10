@@ -70,7 +70,8 @@ export default defineWorker({
   (one per `routes[]`, keyed `"METHOD /path"`), `continuations`, `onSchedule` (one per
   `schedules[].id`) and `onEvent`. Only a function carries a person (`user`, `teamId`, `locale`);
   a cron, an event or a request never does.
-- **Runtime:** QuickJS compiled to WebAssembly: no Node, no network, no `crypto`, no `Intl`.
+- **Runtime:** QuickJS compiled to WebAssembly: no Node, no network, no `crypto`, no `Intl`, no
+  timers, no `TextEncoder`. `URL` and `URLSearchParams` are there (no IDNA, no IPv4 shorthand).
   `deplo-ext build` bundles everything and lowers it to **ES2020**. What the runtime lacks is a host
   call: `deplo.crypto.random|sha256|hmacSha256`, `deplo.fetch`, `deplo.messages(locale)`,
   `deplo.instance()` (URL, brand name, default language) and `deplo.settings()`.
@@ -181,12 +182,47 @@ them for a test. A route with a spec must answer what the spec says: any other s
 | `init <slug>` | Creates a project. `--no-ui`, `--no-worker`. |
 | `check [file.depx]` | Runs Deplo's install checks, signature excluded. Without a file it builds in memory and checks that. |
 | `build` | Bundles, writes `checksums.sha256` and the `.depx`, then checks it. |
+| `dev` | Runs the project on a local Extension Host at `http://localhost:4400` (Bun), signed in as an owner; an edit rebuilds it. |
+| `keygen <name>` | Writes `<name>.key` (keep it offline) and prints the public key Deplo trusts. |
+| `sign <file.depx> <name>.key` | Signs a package in place. |
+| `serve` | Runs extensions beside a real Deplo (Bun): below. |
 
 The checks run in Deplo's order and stop at the first failure: sizes, paths, checksums, manifest,
 `static/` files, static analysis (`eval`, `new Function`, remote imports). Slot and event names must
 be in the `v1` catalogs (`SLOTS`, `EVENTS`), and the worker answers each one. `db/schema.json` and every
 `locales/<lang>.json` are checked too: a message English lacks, or a `{placeholder}` English does
 not use, fails; a message a language lacks falls back to English.
+
+`dev` answers `apps.list`, `apps.read`, `apps.restart` and `logs.read` with two sample apps; a
+`dev.json` beside the manifest adds or replaces answers (`{ "actions": { "<action>": <answer> } }`)
+and fills the settings (`{ "settings": { "<key>": "<value>" } }`). Every other action is `UNAVAILABLE`.
+
+## `deplo-ext serve`
+
+The Extension Host and its Shell beside a Deplo that does not have them yet: pages, slots, crons,
+`/api/ext/<slug>/*` and the instance actions, through Deplo's own API. What Deplo cannot do yet
+(quotas, service states, the address pool, activation links, the outbox) is kept in Postgres.
+
+| Variable | What it is |
+| --- | --- |
+| `DEPLO_URL`, `DEPLO_TOKEN` | The panel, and an instance admin's API token with every permission |
+| `EXT_DATABASE_URL` | Postgres for installs, extension tables and the engine's records |
+| `EXT_SECRET` | 16 characters or more: seals secret settings and signs page tokens |
+| `EXT_PUBLIC_URL` | Where people open the Shell; a hostname, since a CSP cannot name an IPv6 address |
+| `EXT_BRAND`, `EXT_BRAND_LOGO` | The instance's name and logo |
+| `EXT_PROFILE`, `EXT_PACKAGES`, `EXT_TRUSTED_KEYS` | A profile, the folder of its signed `.depx`, the keys that sign them |
+| `EXT_DENIED_CIDRS`, `EXT_PRIVATE_OK` | Networks no extension reaches; private addresses one may |
+| `EXT_EXTRA_ADDRESSES` | Addresses a server has beyond its own, by server name (`{"srv-1": ["203.0.113.60"]}`) |
+| `PORT`, `HOST` | Where it listens: `4300` on every address by default |
+
+People sign in with their Deplo email and password (two-factor accounts with an API token); the
+password goes to Deplo once and is never kept.
+
+## Examples
+
+- `examples/uptime`: the pilot. Checks every App once a minute, a badge and a button on the App
+  page, alerts to a webhook, incidents from `app.down` and `app.up`. Run it with `deplo-ext dev`.
+- `examples/debug`: below.
 
 ## Debug extension
 
@@ -197,7 +233,11 @@ Each probe also checks Deplo's answer against the `v1` contract. Development onl
 ## For Deplo itself
 
 `@deplocloud/sdk/manifest` exports the manifest schema, `parseManifest`, `checkPackage` and the
-limits, so Deplo and `deplo-ext` run the same rules.
+limits, so Deplo and `deplo-ext` run the same rules. `@deplocloud/sdk/host` is the Extension Host
+itself (registry, Giudice, QuickJS runtime, breaker, crons, Shell helpers), with a Postgres store.
+
+A new action, permission or event in `v1` answers four questions (`AGENTS.md`), and
+`test/classification.test.ts` fails until every Deplo permission is classified.
 
 ## Development
 
