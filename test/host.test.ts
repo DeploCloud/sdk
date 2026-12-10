@@ -216,7 +216,7 @@ describe("the Extension Host", () => {
     );
     const caller = { user: { id: "usr_1", name: "Ada" }, teamId: "team_1" };
     await expect(host.call("uptime", "uptime.add_check", {}, caller)).rejects.toMatchObject({
-      code: "FORBIDDEN",
+      code: "NOT_FOUND",
     });
     // No person: the extension switched off for team_2 cannot touch its App from team_1's event.
     await host.registry.setTeams("uptime", ["team_1"]);

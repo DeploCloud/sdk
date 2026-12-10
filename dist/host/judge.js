@@ -116,7 +116,8 @@ export async function judge(deps, inv, name, input) {
     if (named?.teamId)
         teamId = row.teamId = named.teamId;
     if (inv.user && inv.run.teamId && named?.teamId && named.teamId !== inv.run.teamId)
-        return deny("FORBIDDEN", `${name} names something outside the team this was opened in`);
+        // Another team's resource does not exist for this run, as lib/data answers it.
+        return deny("NOT_FOUND", `${name} names nothing in the team this was opened in`);
     // Teams enabled: an extension switched off for a team never touches what that team owns.
     const teams = inv.installation.teams;
     if (teams !== "all" && teamId && !teams.includes(teamId))
