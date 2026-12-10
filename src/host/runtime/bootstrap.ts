@@ -1,5 +1,6 @@
 import type { WorkerDefinition } from "../../worker/index.js";
 import { dispatch, type WorkerCall } from "./dispatch.js";
+import { URL, URLSearchParams } from "./url.js";
 
 // Runs inside QuickJS (qjs --std): one JSON line in, one JSON line out. Linked with the worker.
 declare const std: {
@@ -24,6 +25,8 @@ export function serve(worker: WorkerDefinition): void {
     std.err.flush();
   };
   const g = globalThis as Record<string, unknown>;
+  g.URL ??= URL;
+  g.URLSearchParams ??= URLSearchParams;
   g.console = { log, info: log, warn: log, error: log, debug: log };
   g.print = log;
   g.__deplo = {

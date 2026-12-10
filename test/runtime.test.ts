@@ -50,3 +50,56 @@ test("a worker runs in QuickJS, calls the host and survives its own faults", asy
   expect(await call("hi", { n: 4 })).toMatchObject({ got: { input: { n: 4 } } });
   await rt.unload("t");
 }, 20_000);
+
+// QuickJS has no URL: the worker gets Deplo's, which must read addresses as the platform does.
+test("a worker's URL and URLSearchParams read like the platform's", async () => {
+  const cases: [string, string?][] = [
+    ["https://Example.COM:443/a/./b/../c?x=1&y=a+b#Frag"],
+    ["http://user:pa%20ss@host.acme.com:8080/p%20q/r s?q=ä#h"],
+    ["https://[2001:db8::1]:8443/x"],
+    ["HTTPS://acme.com"],
+    ["https://acme.com/a/b?c", "../d?e=1"],
+    ["https://acme.com/a/b", "/root"],
+    ["https://acme.com/a/b?z", "#only"],
+    ["https://acme.com/a/b", "//other.acme.com/p"],
+    ["mailto:ann@acme.com"],
+  ];
+  const fields = [
+    "href",
+    "origin",
+    "protocol",
+    "host",
+    "hostname",
+    "port",
+    "pathname",
+    "search",
+    "hash",
+  ];
+  const src = `export default { functions: { parse: ({ input }) => input.cases.map(([u, b]) => {
+    const x = b === undefined ? new URL(u) : new URL(b, u);
+    return ${JSON.stringify(fields)}.map((f) => x[f]);
+  }), bad: ({ input }) => input.map((u) => URL.canParse(u)),
+  params: () => { const u = new URL("https://acme.com/?a=1&b=x+y&a=2");
+    u.searchParams.set("c", "d e"); u.searchParams.delete("b");
+    return [u.searchParams.getAll("a"), u.href, String(new URLSearchParams({ k: "v&w" }))]; } } };`;
+  const rt = quickjsRuntime();
+  await rt.load("u", new TextEncoder().encode(src), { timeoutMs: 2000, memoryLimitMb: 32 });
+  const run = (name: string, input: unknown) =>
+    rt.invoke("u", { kind: "functions", name, ctx: { input, user: { id: "usr_1" } } }, echo);
+  const native = cases.map(([u, b]) => {
+    const x = b === undefined ? new URL(u) : new URL(b, u);
+    return fields.map((f) => (x as unknown as Record<string, string>)[f]);
+  });
+  expect(await run("parse", { cases })).toEqual(native);
+  const bad = ["https://", "not a url", "https://a b.com/", "http://acme.com:99999/"];
+  expect(await run("bad", bad)).toEqual(bad.map((u) => URL.canParse(u)));
+  const u = new URL("https://acme.com/?a=1&b=x+y&a=2");
+  u.searchParams.set("c", "d e");
+  u.searchParams.delete("b");
+  expect(await run("params", {})).toEqual([
+    u.searchParams.getAll("a"),
+    u.href,
+    String(new URLSearchParams({ k: "v&w" })),
+  ]);
+  await rt.unload("u");
+}, 20_000);
