@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { QUICKJS_SHA256, quickjsRuntime } from "../dist/host/index.js";
+import { QUICKJS_SHA256, quickjsRuntime } from "../src/host/index.js";
 
 const worker = `
 const call = (a, i) => globalThis.__deplo.call(a, i);
@@ -22,7 +22,7 @@ const echo = async (action: string, input: unknown) =>
 
 test("the vendored QuickJS is the pinned release", () => {
   const sha = createHash("sha256")
-    .update(readFileSync("dist/host/runtime/qjs-wasi.wasm"))
+    .update(readFileSync("src/host/runtime/qjs-wasi.wasm"))
     .digest("hex");
   expect(sha).toBe(QUICKJS_SHA256);
 });
