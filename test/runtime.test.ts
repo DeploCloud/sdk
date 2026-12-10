@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { QUICKJS_SHA256, quickjsRuntime } from "../src/host/index.js";
+import { processRuntime, QUICKJS_SHA256, quickjsRuntime } from "../src/host/index.js";
 
 const worker = `
 const call = (a, i) => globalThis.__deplo.call(a, i);
@@ -103,3 +103,26 @@ test("a worker's URL and URLSearchParams read like the platform's", async () => 
   ]);
   await rt.unload("u");
 }, 20_000);
+
+// The Extension Host process Deplo forks: the same workers, a call answered from the panel's side.
+test("a worker in the host process calls back and comes back after the process dies", async () => {
+  const rt = processRuntime({ log: () => {} });
+  await rt.load("p", code, { timeoutMs: 2000, memoryLimitMb: 16 });
+  const call = (name: string, input: unknown = {}) =>
+    rt.invoke("p", { kind: "functions", name, ctx: { input, user: { id: "usr_2" } } }, echo);
+  expect(await call("hi", { n: 5 })).toEqual({
+    got: { action: "echo", input: { n: 5 } },
+    user: "usr_2",
+  });
+  await expect(call("boom")).rejects.toMatchObject({ code: "CONFLICT" });
+
+  const pid = rt.pid() as number;
+  const inFlight = call("spin");
+  process.kill(pid, "SIGKILL");
+  await expect(inFlight).rejects.toMatchObject({ fault: "crash" });
+  // Started again, with its workers loaded back, after the first wait.
+  await new Promise((r) => setTimeout(r, 1500));
+  expect(await call("hi", { n: 6 })).toMatchObject({ got: { input: { n: 6 } } });
+  expect(rt.pid()).not.toBe(pid);
+  rt.stop();
+}, 30_000);

@@ -2,7 +2,7 @@ import { existsSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
 import { createHost } from "../host/host.js";
 import { memoryHostStore } from "../host/memory.js";
-import { quickjsRuntime } from "../host/runtime/quickjs.js";
+import { processRuntime } from "../host/runtime/process.js";
 import { sealer } from "../host/seal.js";
 import { buildProject } from "../package/build.js";
 import { DeploError } from "../v1/errors.js";
@@ -54,7 +54,8 @@ export async function devOps(dir, publicUrl) {
     };
     const first = await buildProject(dir);
     const store = memoryHostStore();
-    const runtime = quickjsRuntime();
+    // The Extension Host process Deplo runs: workers in QuickJS, in a child the host starts again.
+    const runtime = processRuntime();
     const host = createHost({
         core,
         store,
@@ -79,7 +80,7 @@ export async function devOps(dir, publicUrl) {
     return {
         ops,
         slug,
-        stop: () => runtime.unload(slug),
+        stop: () => runtime.stop(),
         // A rebuild replaces the install; new permissions are taken as granted, as the author asked for them.
         async reload() {
             const r = await buildProject(dir);

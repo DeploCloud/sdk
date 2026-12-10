@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker } from "node:worker_threads";
-import { build } from "rolldown";
 import { DeploError } from "../../v1/errors.js";
 import { WorkerFault } from "./index.js";
 import { CHUNK, Up, wire, wireBuffer } from "./wire.js";
@@ -14,12 +13,18 @@ const moduleOnce = () => {
     wasm ??= new WebAssembly.Module(readFileSync(here("./qjs-wasi.wasm")));
     return wasm;
 };
-// Wraps the package's worker/index.mjs with the bootstrap into one ES2020 script for qjs -e.
-export async function linkWorker(code) {
-    const source = new TextDecoder().decode(code);
-    const bootstrap = here("./bootstrap.js");
+// The bootstrap as one script, built with the package; a source checkout bundles it on first use.
+let prelude;
+export function bootstrapPrelude() {
+    prelude ??= existsSync(here("./prelude.js"))
+        ? Promise.resolve(readFileSync(here("./prelude.js"), "utf8"))
+        : buildPrelude(here("./bootstrap.ts"));
+    return prelude;
+}
+export async function buildPrelude(bootstrap) {
+    const { build } = await import("rolldown");
     const { output } = await build({
-        input: "deplo:entry",
+        input: "deplo:prelude",
         platform: "neutral",
         write: false,
         logLevel: "silent",
@@ -27,19 +32,20 @@ export async function linkWorker(code) {
         output: { format: "iife", minify: false },
         plugins: [
             {
-                name: "deplo-link",
-                resolveId: (id) => (id.startsWith("deplo:") ? `\0${id}` : null),
-                load(id) {
-                    if (id === "\0deplo:entry")
-                        return `import w from "deplo:worker"; import { serve } from ${JSON.stringify(bootstrap)}; serve(w);`;
-                    if (id === "\0deplo:worker")
-                        return source;
-                    return null;
-                },
+                name: "deplo-prelude",
+                resolveId: (id) => (id === "deplo:prelude" ? "\0deplo:prelude" : null),
+                load: (id) => id === "\0deplo:prelude"
+                    ? `import { serve } from ${JSON.stringify(bootstrap)}; globalThis.__deploServe = serve;`
+                    : null,
             },
         ],
     });
     return output[0].code;
+}
+// The package's worker/index.mjs runs as QuickJS's main module: it imports itself for its default export.
+export async function linkWorker(code) {
+    const source = new TextDecoder().decode(code);
+    return `${await bootstrapPrelude()}\n${source}\n;import __deplo_worker__ from "<cmdline>";\nglobalThis.__deploServe(__deplo_worker__);\n`;
 }
 class Instance {
     script;
@@ -83,6 +89,7 @@ class Instance {
                     "--std",
                     "--memory-limit",
                     String(this.limits.memoryLimitMb * 1024),
+                    "-m",
                     "-e",
                     this.script,
                 ],

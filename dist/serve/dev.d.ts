@@ -100,7 +100,7 @@ export declare function devOps(dir: string, publicUrl: string): Promise<{
         }>;
     };
     slug: string;
-    stop: () => Promise<void>;
+    stop: () => void;
     reload(): Promise<void>;
 }>;
 export declare function runDev(dir: string): Promise<string>;
