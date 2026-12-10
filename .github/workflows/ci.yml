@@ -22,3 +22,6 @@ jobs:
       - run: bun run lint
       - run: bun run typecheck
       - run: bun run test
+      # feat/hosting commits dist/ so Deplo can install the SDK from git: it must match src/.
+      - name: dist matches src
+        run: git diff --exit-code -- dist && test -z "$(git ls-files --others --ignored --exclude-standard dist)"
