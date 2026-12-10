@@ -8,7 +8,7 @@ import { sealer } from "../host/seal.js";
 import { asset, frameDocument, initFor, landing, navigation } from "../host/shell.js";
 import { DeploError } from "../v1/errors.js";
 import { deploEngine, ENGINE_DDL } from "./engine/index.js";
-import { deploGraphql, deploMcp } from "./graphql.js";
+import { deploGraphql } from "./graphql.js";
 const need = (k) => process.env[k] ||
     (() => {
         throw new Error(`${k} is not set`);
@@ -52,7 +52,6 @@ export async function hostOps(c, sql) {
     const engine = deploEngine({
         gql,
         publicGql: deploGraphql(c.deploUrl, ""),
-        mcp: deploMcp(c.deploUrl, c.deploToken),
         sql,
         deploUrl: c.deploUrl,
         publicUrl: c.publicUrl,
@@ -100,13 +99,7 @@ export function opsFor(host, engine, c) {
             return { entries: withEntry, landing: await landing(host, userId) };
         },
         // The Shell's own App list, which the panel draws without any extension.
-        apps: (teamId) => engine.core.run("apps.list", {}, {
-            extension: { slug: "", installationId: "" },
-            userId: null,
-            capability: "view",
-            teamId,
-            runId: "",
-        }),
+        apps: (teamId) => engine.apps(teamId),
         init: (slug, path, caller, theme) => initFor(host, slug, path, caller, { theme, brand: c.brand }),
         call: (slug, fn, input, caller) => host.call(slug, fn, input, caller),
         slot: (slot, place, caller) => host.slot(slot, place, caller),

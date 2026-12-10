@@ -13,7 +13,7 @@ import { DeploError } from "../v1/errors.js";
 import type { EventName } from "../v1/events.js";
 import type { SlotName } from "../v1/slots.js";
 import { deploEngine, ENGINE_DDL } from "./engine/index.js";
-import { deploGraphql, deploMcp } from "./graphql.js";
+import { deploGraphql } from "./graphql.js";
 
 export interface ServeConfig {
   deploUrl: string;
@@ -80,7 +80,6 @@ export async function hostOps(c: ServeConfig, sql: Sql) {
   const engine = deploEngine({
     gql,
     publicGql: deploGraphql(c.deploUrl, ""),
-    mcp: deploMcp(c.deploUrl, c.deploToken),
     sql,
     deploUrl: c.deploUrl,
     publicUrl: c.publicUrl,
@@ -116,6 +115,7 @@ export async function hostOps(c: ServeConfig, sql: Sql) {
 
 export interface Engine {
   core: Core;
+  apps(teamId: string): Promise<{ id: string; name: string; status: string; url: string | null }[]>;
   outbox(): Promise<unknown[]>;
   activate(token: string, password: string): Promise<void>;
   signInByLink(token: string): Promise<unknown>;
@@ -146,18 +146,7 @@ export function opsFor(host: Host, engine: Engine, c: Pick<ServeConfig, "brand" 
       return { entries: withEntry, landing: await landing(host, userId) };
     },
     // The Shell's own App list, which the panel draws without any extension.
-    apps: (teamId: string) =>
-      engine.core.run(
-        "apps.list",
-        {},
-        {
-          extension: { slug: "", installationId: "" },
-          userId: null,
-          capability: "view",
-          teamId,
-          runId: "",
-        },
-      ) as Promise<{ id: string; name: string; status: string; url: string | null }[]>,
+    apps: (teamId: string) => engine.apps(teamId),
     init: (slug: string, path: string, caller: Caller & { locale: string }, theme: Theme) =>
       initFor(host, slug, path, caller, { theme, brand: c.brand }),
     call: (slug: string, fn: string, input: unknown, caller: Caller) =>

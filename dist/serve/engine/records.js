@@ -67,21 +67,3 @@ export function toApp(a) {
         updatedAt: a.updatedAt ?? now(),
     };
 }
-const DEPLOY_STATUS = {
-    ready: "success",
-    error: "failed",
-    canceled: "cancelled",
-};
-// apps.read: the v1 App with its last deploy, in v1's own statuses.
-export function toAppWithDeploy(a) {
-    const d = a.latestDeployment;
-    return {
-        ...toApp(a),
-        latestDeployment: d && {
-            id: d.id,
-            status: DEPLOY_STATUS[d.status] ?? d.status,
-            createdAt: d.createdAt ?? now(),
-            readyAt: d.readyAt,
-        },
-    };
-}

@@ -39,7 +39,7 @@ export async function devOps(dir, publicUrl) {
         ? JSON.parse(readFileSync(join(dir, "dev.json"), "utf8"))
         : {};
     const core = {
-        async run(action, input) {
+        async run({ action, input }) {
             if (dev.actions && action in dev.actions)
                 return dev.actions[action];
             const d = DEFAULTS[action];
@@ -68,6 +68,7 @@ export async function devOps(dir, publicUrl) {
         await host.registry.writeSettings(slug, dev.settings);
     const ops = opsFor(host, {
         core,
+        apps: async () => dev.actions?.["apps.list"] ?? APPS,
         outbox: async () => [],
         activate: () => fail("UNAVAILABLE", "no accounts in dev"),
         sweep: async () => [],

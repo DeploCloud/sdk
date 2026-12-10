@@ -29,35 +29,6 @@ export function deploGraphql(url, token, f = fetch) {
         return j.data;
     };
 }
-// Deplo's MCP server, same token and gates: it reads what an older Deplo's GraphQL lacks (logs).
-export function deploMcp(url, token, f = fetch) {
-    return async (tool, args, teamId) => {
-        const res = await f(`${url.replace(/\/$/, "")}/api/mcp`, {
-            method: "POST",
-            headers: {
-                "content-type": "application/json",
-                accept: "application/json, text/event-stream",
-                authorization: `Bearer ${token}`,
-                ...(teamId ? { "x-deplo-team": teamId } : {}),
-            },
-            body: JSON.stringify({
-                jsonrpc: "2.0",
-                id: 1,
-                method: "tools/call",
-                params: { name: tool, arguments: args },
-            }),
-        }).catch((e) => {
-            throw new DeploError("UNAVAILABLE", `Deplo did not answer: ${e.message}`);
-        });
-        const text = await res.text();
-        const body = text.trimStart().startsWith("{") ? text : (/^data: (.*)$/m.exec(text)?.[1] ?? "");
-        const j = JSON.parse(body || "{}");
-        const out = j.result?.content?.[0]?.text ?? "";
-        if (j.error || j.result?.isError || !out)
-            throw new DeploError("UNAVAILABLE", j.error?.message || out || `Deplo answered ${res.status}`);
-        return JSON.parse(out);
-    };
-}
 // A GraphQL string literal: ids go inline, so one document fits an ID! and a String! argument alike.
 export const lit = (v) => JSON.stringify(v);
 // The same call in each Deplo API shape, newest first; the one this Deplo accepts is remembered.

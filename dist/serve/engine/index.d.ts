@@ -5,6 +5,15 @@ export { ENGINE_DDL, type OutboxRec } from "./records.js";
 export type { EngineOptions } from "./state.js";
 export declare function deploEngine(o: EngineOptions): {
     core: Core;
+    apps: (teamId: string) => Promise<{
+        id: string;
+        slug: string;
+        name: string;
+        status: string;
+        url: string | null;
+        projectId: string | null;
+        updatedAt: string;
+    }[]>;
     outbox: () => Promise<OutboxRec[]>;
     activate: (token: string, password: string) => Promise<void>;
     signInByLink: (token: string) => Promise<{

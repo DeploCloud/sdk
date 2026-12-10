@@ -194,7 +194,8 @@ describe("serve engine", () => {
       extraAddresses: { a: ["203.0.113.50"], b: ["203.0.113.60"] },
       ownPermission: async () => null,
     });
-    const run = <T>(a: string, i: unknown) => e.core.run(a, i, badge) as Promise<T>;
+    const run = <T>(a: string, i: unknown) =>
+      e.core.run({ kind: "core", action: a, input: i, badge }) as Promise<T>;
 
     const u = await run<{ userId: string; created: boolean }>("users.provision", {
       email: "Ann@Acme.com",
@@ -320,7 +321,7 @@ describe("serve engine", () => {
       });
     const where = async (server: string) =>
       (
-        (await on(server).core.run("ip.pool.read", {}, badge)) as {
+        (await on(server).core.run({ kind: "core", action: "ip.pool.read", input: {}, badge })) as {
           address: string;
           serverId: string;
         }[]
@@ -339,7 +340,8 @@ describe("serve engine", () => {
       brand: "Acme",
       ownPermission: async () => null,
     });
-    const run = <T>(a: string, i: unknown) => e.core.run(a, i, badge) as Promise<T>;
+    const run = <T>(a: string, i: unknown) =>
+      e.core.run({ kind: "core", action: a, input: i, badge }) as Promise<T>;
     const u = await run<{ userId: string }>("users.provision", {
       email: "bo@acme.com",
       name: "Bo",
@@ -363,11 +365,10 @@ describe("serve engine", () => {
   });
 
   // A Deplo with one customer App on srv_a, for the tests of what serve reads from Deplo.
-  async function withApp(mcp?: Parameters<typeof deploEngine>[0]["mcp"]) {
+  async function withApp() {
     const d = fakeDeplo();
     const e = deploEngine({
       ...d,
-      ...(mcp && { mcp }),
       sql: await db(),
       deploUrl: "https://d",
       publicUrl: "https://ext.acme.com",
@@ -375,7 +376,7 @@ describe("serve engine", () => {
       ownPermission: async () => null,
     });
     const run = <T>(a: string, i: unknown, teamId: string | null = null) =>
-      e.core.run(a, i, { ...badge, teamId }) as Promise<T>;
+      e.core.run({ kind: "core", action: a, input: i, badge: { ...badge, teamId } }) as Promise<T>;
     const u = await run<{ userId: string }>("users.provision", {
       email: "bo@acme.com",
       name: "Bo",
@@ -481,20 +482,6 @@ describe("serve engine", () => {
       latestDeployment: { id: "dpl_2", status: "error" },
     });
     expect((await e.watch()).map((f) => f.event)).toEqual(["deployment.failed"]);
-  });
-
-  test("logs go through Deplo's MCP when its GraphQL has none", async () => {
-    const asked: unknown[] = [];
-    const { run, appId, teamId } = await withApp(async <T>(tool: string, args: unknown) => {
-      asked.push([tool, args]);
-      return { container: "blog-1", text: "a\nb\n", truncated: false } as T;
-    });
-    expect(await run("logs.read", { appId, lines: 2 }, teamId)).toEqual({
-      container: "blog-1",
-      lines: ["a", "b"],
-      truncated: false,
-    });
-    expect(asked).toEqual([["logs", { kind: "app", id: appId, lines: 2 }]]);
   });
 
   test("setup steps say how this Deplo really stands", async () => {

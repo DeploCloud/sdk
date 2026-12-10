@@ -61,7 +61,7 @@ export function createTestHost(opts: TestHostOptions) {
   };
 
   const core: Core = {
-    async run(action, input) {
+    async run({ action, input }) {
       const stub = opts.actions?.[action];
       if (!stub) throw new DeploError("UNAVAILABLE", `no stub for ${action}`);
       return stub(input as never);

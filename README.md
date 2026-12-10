@@ -204,6 +204,8 @@ and fills the settings (`{ "settings": { "<key>": "<value>" } }`). Every other a
 The Extension Host and its Shell beside a Deplo that does not have them yet: pages, slots, crons,
 `/api/ext/<slug>/*` and the instance actions, through Deplo's own API. What Deplo cannot do yet
 (quotas, service states, the address pool, activation links, the outbox) is kept in Postgres.
+Team actions (`apps.*`, `logs.read`) are not emulated: Deplo's own Esecutore runs them, so serve
+answers them `UNAVAILABLE`.
 
 | Variable | What it is |
 | --- | --- |
@@ -227,7 +229,6 @@ Once a minute it also reads Deplo for what Deplo does not send yet:
   changed since the last look. The others (backups, certificates, security) wait for Deplo.
 - **Usage:** CPU time, memory peak and traffic from each App's metrics; disk and backups are read
   live when `usage.read` asks.
-- **Logs:** an older Deplo without `appLogsSnapshot` answers `logs.read` through its MCP server.
 - **Dedicated addresses** must be on the server itself (the provider routes them there);
   `ip.assign` then gives the App a `deplo.site` name that resolves to the address.
 

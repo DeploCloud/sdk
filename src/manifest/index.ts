@@ -18,6 +18,14 @@ export {
   parsePermission,
 } from "../v1/catalog.js";
 export {
+  ACTION_META,
+  type ActionMeta,
+  HOST_CALLS,
+  NOT_ON_A_BADGE,
+  type Reach,
+  SENSITIVE_CAPABILITIES,
+} from "../v1/meta.js";
+export {
   COLUMN_TYPES,
   type ColumnType,
   type DbSchema,

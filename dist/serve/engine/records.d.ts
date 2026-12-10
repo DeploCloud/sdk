@@ -113,19 +113,4 @@ export declare function toApp(a: DeploApp): {
     projectId: string | null;
     updatedAt: string;
 };
-export declare function toAppWithDeploy(a: DeploApp): {
-    id: string;
-    slug: string;
-    name: string;
-    status: string;
-    url: string | null;
-    projectId: string | null;
-    updatedAt: string;
-    latestDeployment: {
-        id: string;
-        status: string;
-        createdAt: string;
-        readyAt: string | null;
-    } | null;
-};
 export {};

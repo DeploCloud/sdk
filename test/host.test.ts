@@ -83,7 +83,7 @@ const worker = defineWorker({
 function setup(over: { can?: Core["can"]; frozen?: boolean; keys?: string[] } = {}) {
   const alerts: string[] = [];
   const core: Core = {
-    async run(action, input, badge) {
+    async run({ action, input, badge }) {
       if (action === "apps.list") return [];
       if (action === "apps.restart") {
         badges.push(`${badge.capability}:${(input as { appId: string }).appId}:${badge.userId}`);

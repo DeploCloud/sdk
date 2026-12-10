@@ -179,7 +179,7 @@ export async function execute(d, core, host, inv, actionMs = ACTION_TIMEOUT_MS) 
             throw new DeploError("UNAVAILABLE", `${d.action} is not available on this host`);
         return h(d.input, inv);
     }
-    const out = await deadline(() => core.run(d.action, d.input, d.badge), actionMs, d.action);
+    const out = await deadline(() => core.run(d), actionMs, d.action);
     const schema = ACTION_SCHEMAS[d.action];
     if (!schema)
         return out;

@@ -122,6 +122,12 @@ export declare function hostOps(c: ServeConfig, sql: Sql): Promise<{
 }>;
 export interface Engine {
     core: Core;
+    apps(teamId: string): Promise<{
+        id: string;
+        name: string;
+        status: string;
+        url: string | null;
+    }[]>;
     outbox(): Promise<unknown[]>;
     activate(token: string, password: string): Promise<void>;
     signInByLink(token: string): Promise<unknown>;

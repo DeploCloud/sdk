@@ -1,6 +1,7 @@
 import type { DbSchema } from "../manifest/db.js";
 import type { Manifest } from "../manifest/schema.js";
 import type { DbOp, InstanceInfo, Row, Select, Where } from "../v1/types.js";
+import type { Decision } from "./judge.js";
 export type Trigger = "ui" | "cron" | "event" | "webhook" | "install";
 export interface Badge {
     extension: {
@@ -18,7 +19,7 @@ export interface Alert {
     body: string;
 }
 export interface Core {
-    run(action: string, input: unknown, badge: Badge): Promise<unknown>;
+    run(d: Decision): Promise<unknown>;
     can(userId: string, permission: string, teamId: string | null): Promise<boolean>;
     instance(): Promise<InstanceInfo>;
     frozen(): Promise<boolean>;

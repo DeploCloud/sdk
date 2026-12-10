@@ -50,7 +50,7 @@ export async function devOps(dir: string, publicUrl: string) {
     ? JSON.parse(readFileSync(join(dir, "dev.json"), "utf8"))
     : {};
   const core: Core = {
-    async run(action, input) {
+    async run({ action, input }) {
       if (dev.actions && action in dev.actions) return dev.actions[action];
       const d = DEFAULTS[action];
       return d
@@ -79,6 +79,7 @@ export async function devOps(dir: string, publicUrl: string) {
     host,
     {
       core,
+      apps: async () => (dev.actions?.["apps.list"] as typeof APPS | undefined) ?? APPS,
       outbox: async () => [],
       activate: () => fail("UNAVAILABLE", "no accounts in dev"),
       sweep: async () => [],

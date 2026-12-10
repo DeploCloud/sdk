@@ -1,6 +1,7 @@
 import type { DbSchema } from "../manifest/db.js";
 import type { Manifest } from "../manifest/schema.js";
 import type { DbOp, InstanceInfo, Row, Select, Where } from "../v1/types.js";
+import type { Decision } from "./judge.js";
 
 // What started a run of the worker (extension-architecture.md section 8).
 export type Trigger = "ui" | "cron" | "event" | "webhook" | "install";
@@ -23,7 +24,8 @@ export interface Alert {
 
 // Deplo's side of the boundary: lib/data behind the badge, the person's permissions, the instance.
 export interface Core {
-  run(action: string, input: unknown, badge: Badge): Promise<unknown>;
+  // Only the Giudice makes a Decision, so nothing reaches Deplo's Esecutore without one.
+  run(d: Decision): Promise<unknown>;
   // Re-read on every call: a function permission, a Deplo capability or an instance permission.
   can(userId: string, permission: string, teamId: string | null): Promise<boolean>;
   instance(): Promise<InstanceInfo>;

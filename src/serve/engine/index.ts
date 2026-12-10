@@ -1,12 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { Core } from "../../host/types.js";
 import { DEPLO_INSTANCE_PERMISSIONS } from "../../v1/catalog.js";
-import { DeploError } from "../../v1/errors.js";
 import type { SetupStep, Template } from "../../v1/types.js";
-import { lit } from "../graphql.js";
 import { accounts } from "./accounts.js";
 import { addresses } from "./addresses.js";
-import { no, now, type OutboxRec, toApp, toAppWithDeploy } from "./records.js";
+import { no, now, type OutboxRec, toApp } from "./records.js";
 import { services } from "./services.js";
 import { type EngineOptions, engineState } from "./state.js";
 import { watch } from "./watch.js";
@@ -17,6 +15,7 @@ export type { EngineOptions } from "./state.js";
 // The instance engine Deplo does not have yet, emulated in Postgres beside the real panel:
 // quotas, service states, jobs, the IP pool, activation links and the email outbox.
 // Every effect Deplo can already do (users, teams, Apps, stop, start, move, delete) is real.
+// Team actions are not here: Deplo's own Esecutore runs them (EXT-13).
 
 const INSTANCE = new Set<string>(DEPLO_INSTANCE_PERMISSIONS);
 
@@ -78,49 +77,13 @@ export function deploEngine(o: EngineOptions) {
     },
   };
 
-  // Team actions any extension can hold (Uptime's), against the badge's team.
-  const teamRun: Record<string, (i: never, teamId: string) => unknown> = {
-    async "apps.list"(_: unknown, teamId: string) {
-      return (await appsOf(teamId)).map(toApp);
-    },
-    async "apps.read"(i: { appId: string }, teamId: string) {
-      const a =
-        (await appsOf(teamId)).find((x) => x.id === i.appId) ?? no("NOT_FOUND", "no such App");
-      return toAppWithDeploy(a);
-    },
-    async "apps.restart"(i: { appId: string }, teamId: string) {
-      await gql(`mutation { stopApp(id: ${lit(i.appId)}) { id } }`, {}, teamId);
-      await gql(`mutation { startApp(id: ${lit(i.appId)}) { id } }`, {}, teamId);
-      return { accepted: true };
-    },
-    async "logs.read"(i: { appId: string; lines?: number; container?: string }, teamId: string) {
-      type Snapshot = { container: string; text: string; truncated: boolean } | null;
-      const d = await gql<{ appLogsSnapshot: Snapshot }>(
-        `query($l: Int, $c: String) { appLogsSnapshot(appId: ${lit(i.appId)}, lines: $l, container: $c) { container text truncated } }`,
-        { l: i.lines ?? 100, c: i.container ?? null },
-        teamId,
-      ).catch(async (e: { schema?: boolean }) => {
-        if (!e.schema) throw e;
-        if (!o.mcp) throw new DeploError("UNAVAILABLE", "this Deplo cannot read logs over its API");
-        const args = { kind: "app", id: i.appId, lines: i.lines ?? 100, container: i.container };
-        return { appLogsSnapshot: await o.mcp<Snapshot>("logs", args, teamId) };
-      });
-      const s = d.appLogsSnapshot;
-      return {
-        container: s?.container ?? "",
-        lines: (s?.text ?? "").split("\n").filter(Boolean),
-        truncated: !!s?.truncated,
-      };
-    },
-  };
-
   const core: Core = {
-    async run(action, input, badge) {
+    // Team actions (apps.*, logs.read) are Deplo's own Esecutore now: serve emulates none of them.
+    async run({ action, input }) {
       const f = run[action];
-      if (f) return f(input as never);
-      const g = teamRun[action];
-      if (g) return g(input as never, badge.teamId ?? no("BAD_INPUT", `${action} needs a team`));
-      return no("UNAVAILABLE", `${action} is not emulated by deplo-ext serve`);
+      return f
+        ? f(input as never)
+        : no("UNAVAILABLE", `${action} is not emulated by deplo-ext serve`);
     },
     async can(userId, permission, teamId) {
       const u = (await users()).find((x) => x.userId === userId);
@@ -149,6 +112,8 @@ export function deploEngine(o: EngineOptions) {
 
   return {
     core,
+    // The Shell's own App list, read as the operator: no extension and no badge involved.
+    apps: async (teamId: string) => (await appsOf(teamId)).map(toApp),
     outbox: acc.outbox,
     activate: acc.activate,
     signInByLink: acc.signInByLink,

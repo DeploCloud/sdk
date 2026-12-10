@@ -5,6 +5,7 @@ export { openApi } from "../package/openapi.js";
 export { generateSigningKey, signDepx, signedBy } from "../package/sign.js";
 export { readDepx, writeDepx } from "../package/zip.js";
 export { ACTIONS, DEPLO_CAPABILITIES, DEPLO_INSTANCE_PERMISSIONS, EXTENSION_PERMISSIONS, INSTANCE_ACTIONS, NEVER_GRANTED, PARAMETRIZED_PERMISSIONS, PROFILES, parsePermission, } from "../v1/catalog.js";
+export { ACTION_META, HOST_CALLS, NOT_ON_A_BADGE, SENSITIVE_CAPABILITIES, } from "../v1/meta.js";
 export { COLUMN_TYPES, dbSchema, diffDbSchema, parseDbSchema, primaryKey, } from "./db.js";
 export { LOCALES, localeProblems, manifestKeys, placeholders } from "./locales.js";
 export { HTTP_METHODS, manifestSchema, parseManifest, SLUG, schemaName, } from "./schema.js";

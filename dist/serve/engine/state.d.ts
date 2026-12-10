@@ -1,11 +1,10 @@
 import type { Sql } from "../../host/postgres.js";
 import type { ServiceTarget } from "../../v1/types.js";
-import { type Gql, type Mcp } from "../graphql.js";
+import { type Gql } from "../graphql.js";
 import { type AppRec, type DeploApp, type Server, type ServiceRec, type TeamRec, type UserRec } from "./records.js";
 export interface EngineOptions {
     gql: Gql;
     publicGql: Gql;
-    mcp?: Mcp;
     sql: Sql;
     deploUrl: string;
     publicUrl: string;

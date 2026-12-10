@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { DEPLO_INSTANCE_PERMISSIONS } from "../../v1/catalog.js";
-import { DeploError } from "../../v1/errors.js";
-import { lit } from "../graphql.js";
 import { accounts } from "./accounts.js";
 import { addresses } from "./addresses.js";
-import { no, now, toApp, toAppWithDeploy } from "./records.js";
+import { no, now, toApp } from "./records.js";
 import { services } from "./services.js";
 import { engineState } from "./state.js";
 import { watch } from "./watch.js";
@@ -12,6 +10,7 @@ export { ENGINE_DDL } from "./records.js";
 // The instance engine Deplo does not have yet, emulated in Postgres beside the real panel:
 // quotas, service states, jobs, the IP pool, activation links and the email outbox.
 // Every effect Deplo can already do (users, teams, Apps, stop, start, move, delete) is real.
+// Team actions are not here: Deplo's own Esecutore runs them (EXT-13).
 const INSTANCE = new Set(DEPLO_INSTANCE_PERMISSIONS);
 export function deploEngine(o) {
     const s = engineState(o);
@@ -59,46 +58,13 @@ export function deploEngine(o) {
             return [...by.values()];
         },
     };
-    // Team actions any extension can hold (Uptime's), against the badge's team.
-    const teamRun = {
-        async "apps.list"(_, teamId) {
-            return (await appsOf(teamId)).map(toApp);
-        },
-        async "apps.read"(i, teamId) {
-            const a = (await appsOf(teamId)).find((x) => x.id === i.appId) ?? no("NOT_FOUND", "no such App");
-            return toAppWithDeploy(a);
-        },
-        async "apps.restart"(i, teamId) {
-            await gql(`mutation { stopApp(id: ${lit(i.appId)}) { id } }`, {}, teamId);
-            await gql(`mutation { startApp(id: ${lit(i.appId)}) { id } }`, {}, teamId);
-            return { accepted: true };
-        },
-        async "logs.read"(i, teamId) {
-            const d = await gql(`query($l: Int, $c: String) { appLogsSnapshot(appId: ${lit(i.appId)}, lines: $l, container: $c) { container text truncated } }`, { l: i.lines ?? 100, c: i.container ?? null }, teamId).catch(async (e) => {
-                if (!e.schema)
-                    throw e;
-                if (!o.mcp)
-                    throw new DeploError("UNAVAILABLE", "this Deplo cannot read logs over its API");
-                const args = { kind: "app", id: i.appId, lines: i.lines ?? 100, container: i.container };
-                return { appLogsSnapshot: await o.mcp("logs", args, teamId) };
-            });
-            const s = d.appLogsSnapshot;
-            return {
-                container: s?.container ?? "",
-                lines: (s?.text ?? "").split("\n").filter(Boolean),
-                truncated: !!s?.truncated,
-            };
-        },
-    };
     const core = {
-        async run(action, input, badge) {
+        // Team actions (apps.*, logs.read) are Deplo's own Esecutore now: serve emulates none of them.
+        async run({ action, input }) {
             const f = run[action];
-            if (f)
-                return f(input);
-            const g = teamRun[action];
-            if (g)
-                return g(input, badge.teamId ?? no("BAD_INPUT", `${action} needs a team`));
-            return no("UNAVAILABLE", `${action} is not emulated by deplo-ext serve`);
+            return f
+                ? f(input)
+                : no("UNAVAILABLE", `${action} is not emulated by deplo-ext serve`);
         },
         async can(userId, permission, teamId) {
             const u = (await users()).find((x) => x.userId === userId);
@@ -131,6 +97,8 @@ export function deploEngine(o) {
     };
     return {
         core,
+        // The Shell's own App list, read as the operator: no extension and no badge involved.
+        apps: async (teamId) => (await appsOf(teamId)).map(toApp),
         outbox: acc.outbox,
         activate: acc.activate,
         signInByLink: acc.signInByLink,

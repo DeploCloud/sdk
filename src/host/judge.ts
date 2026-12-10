@@ -223,7 +223,7 @@ export async function execute(
     if (!h) throw new DeploError("UNAVAILABLE", `${d.action} is not available on this host`);
     return h(d.input as never, inv);
   }
-  const out = await deadline(() => core.run(d.action, d.input, d.badge), actionMs, d.action);
+  const out = await deadline(() => core.run(d), actionMs, d.action);
   const schema = ACTION_SCHEMAS[d.action as keyof typeof ACTION_SCHEMAS];
   if (!schema) return out;
   const r = schema.output.safeParse(out);
