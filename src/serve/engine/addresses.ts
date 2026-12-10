@@ -33,12 +33,23 @@ export function addresses(s: EngineState) {
     const name = `${a.slug}.${hostLabel(address)}.deplo.site`;
     // Routed like the App's own address: a stack needs to know which container answers.
     const { domains } = await gql<{
-      domains: { primary: boolean | null; service: string | null; port: number | null }[];
-    }>(`{ domains(appId: ${lit(appId)}) { primary service port } }`, {}, a.teamId).catch(() => ({
+      domains: {
+        primary: boolean | null;
+        service: string | null;
+        port: number | null;
+        certProvider: string | null;
+      }[];
+    }>(
+      `{ domains(appId: ${lit(appId)}) { primary service port certProvider } }`,
+      {},
+      a.teamId,
+    ).catch(() => ({
       domains: [],
     }));
     const own = domains.find((x) => x.primary) ?? domains[0];
-    const c = own?.service ? { service: own.service, port: own.port } : null;
+    const c = own?.service
+      ? { service: own.service, port: own.port, certProvider: own.certProvider }
+      : null;
     const d = await gql<{ addDomain: { id: string } }>(
       `mutation($n: String!, $c: DomainConfigInput) { addDomain(appId: ${lit(appId)}, name: $n, config: $c) { id } }`,
       { n: name, c },
