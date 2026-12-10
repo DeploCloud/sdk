@@ -110,7 +110,10 @@ export function createHost(opts: HostOptions) {
     const files = await registry.files(slug);
     const read = (l: string) => {
       const b = files.get(`locales/${l}.json`);
-      return b ? (JSON.parse(new TextDecoder().decode(b)) as Record<string, string>) : {};
+      return b
+        ? ((JSON.parse(new TextDecoder().decode(b)) as { messages?: Record<string, string> })
+            .messages ?? {})
+        : {};
     };
     return { ...read("en"), ...(/^[a-z]{2}(-[A-Z]{2})?$/.test(locale) ? read(locale) : {}) };
   }

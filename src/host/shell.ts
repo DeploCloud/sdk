@@ -164,6 +164,30 @@ export async function asset(host: Host, slug: string, path: string, assetsOrigin
       "content-security-policy": frameCsp(assetsOrigin),
       "x-content-type-options": "nosniff",
       "cache-control": "no-cache",
+      // The sandboxed frame has an opaque origin: module scripts and fonts load only with CORS.
+      "access-control-allow-origin": "*",
+    },
+  };
+}
+
+const attr = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// The frame's own document: the extension's stylesheet and entry script, served under frameCsp.
+export async function frameDocument(host: Host, slug: string, assetsBase: string) {
+  const ui =
+    (await host.registry.get(slug))?.manifest.ui ??
+    (() => {
+      throw new DeploError("NOT_FOUND", `${slug} has no pages`);
+    })();
+  const base = assetsBase.endsWith("/") ? assetsBase : `${assetsBase}/`;
+  const css = ui.styles ? `<link rel="stylesheet" href="${attr(base + ui.styles)}">` : "";
+  return {
+    body: `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${css}</head><body><script type="module" src="${attr(base + ui.entry)}"></script></body></html>`,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-security-policy": frameCsp(new URL(base).origin),
+      "x-content-type-options": "nosniff",
+      "cache-control": "no-cache",
     },
   };
 }

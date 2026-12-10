@@ -5,6 +5,7 @@ import {
   createHost,
   describeGrants,
   dueMinutes,
+  frameDocument,
   inProcessRuntime,
   landing,
   memoryHostStore,
@@ -293,7 +294,20 @@ describe("the Extension Host", () => {
         },
       }),
     );
-    await host.install(depx(staff, { "dist/i.mjs": "export default {}" }));
+    await host.install(
+      depx(staff, {
+        "dist/i.mjs": "export default {}",
+        "locales/en.json": JSON.stringify({ messages: { hi: "Hello", bye: "Bye" } }),
+        "locales/it.json": JSON.stringify({ messages: { hi: "Ciao" } }),
+      }),
+    );
+    // The page gets the messages, Italian over English, never the file around them.
+    expect(await host.messages("staffy", "it")).toEqual({ hi: "Ciao", bye: "Bye" });
+    const frame = await frameDocument(host, "staffy", "https://assets.acme.com/ext/staffy/");
+    expect(frame.body).toContain('src="https://assets.acme.com/ext/staffy/dist/i.mjs"');
+    expect(frame.headers["content-security-policy"]).toContain(
+      "script-src https://assets.acme.com",
+    );
     expect((await navigation(host, "instance", "u", null))[0]?.pages.map((p) => p.path)).toEqual([
       "/clients",
     ]);

@@ -139,7 +139,7 @@ export function createTestHost(opts: TestHostOptions) {
   ]);
   if (manifest.worker) pkg.set(manifest.worker.entry, new Uint8Array());
   for (const [l, m] of Object.entries(opts.messages ?? {}))
-    pkg.set(`locales/${l}.json`, enc.encode(JSON.stringify(m)));
+    pkg.set(`locales/${l}.json`, enc.encode(JSON.stringify({ messages: m })));
   // Memory writes land before the first await, so the host is ready when this returns.
   void store.set(`inst:${slug}`, JSON.stringify(installation));
   void store.set(`pkg:${slug}`, Buffer.from(writeDepx(pkg)).toString("base64"));
