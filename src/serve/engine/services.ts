@@ -36,7 +36,10 @@ export function services(s: EngineState, ip: Addresses) {
       );
       await rec.del("app", a.appId);
     }
-    if ("teamId" in t) await gql(`mutation { deleteTeam(teamId: ${lit(t.teamId)}) }`, {}, t.teamId);
+    if ("teamId" in t) {
+      await gql(`mutation { deleteTeam(teamId: ${lit(t.teamId)}) }`, {}, t.teamId);
+      await rec.del("team", t.teamId);
+    }
     await closeHistory(t);
   }
 

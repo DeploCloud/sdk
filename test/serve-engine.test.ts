@@ -298,6 +298,10 @@ describe("serve engine", () => {
     });
     expect(gone.state).toBe("deleted");
     expect(d.apps.size).toBe(0);
+    // Its team is gone from the records too, so no session lists it.
+    await expect(run("teams.rename", { teamId: t.teamId, name: "x" })).rejects.toThrow(
+      "did not make this team",
+    );
     expect(d.calls).toContain("deleteTeam");
   });
 
