@@ -18,9 +18,16 @@ export interface Alert {
     title: string;
     body: string;
 }
+export interface Target {
+    teamId: string | null;
+    appId?: string;
+    databaseId?: string;
+    serverId?: string;
+}
 export interface Core {
     run(d: Decision): Promise<unknown>;
-    can(userId: string, permission: string, teamId: string | null): Promise<boolean>;
+    can(userId: string, permission: string, teamId: string | null, resource?: Target | null): Promise<boolean>;
+    target?(action: string, input: unknown): Promise<Target | null>;
     instance(): Promise<InstanceInfo>;
     frozen(): Promise<boolean>;
     alert(a: Alert): Promise<void>;

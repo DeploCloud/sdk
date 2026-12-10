@@ -1,5 +1,6 @@
 import { type EventName } from "../v1/events.js";
 import { type SlotContent, type SlotName } from "../v1/slots.js";
+import type { FetchRequest, FetchResponse } from "../v1/types.js";
 import { type EgressPolicy, type Fetch } from "./egress.js";
 import { type Invocation } from "./judge.js";
 import { type Profile } from "./registry.js";
@@ -15,6 +16,7 @@ export interface HostOptions {
     trustedKeys?: readonly string[];
     egress?: EgressPolicy;
     fetch?: Fetch;
+    outbound?: (req: FetchRequest, privateAllowed: readonly string[]) => Promise<FetchResponse>;
     limits?: {
         actionMs?: number;
         invocationMs?: number;
@@ -39,9 +41,9 @@ export declare function createHost(opts: HostOptions): {
         get: (slug: string) => Promise<Installation | null>;
         list(): Promise<Installation[]>;
         files(slug: string): Promise<Map<string, Uint8Array>>;
-        install: (zip: Uint8Array, source?: Exclude<import("./types.js").Source, "profile">) => Promise<Installation>;
-        update: (zip: Uint8Array, source?: import("./types.js").Source) => Promise<Installation>;
-        confirm(slug: string): Promise<Installation>;
+        install: (zip: Uint8Array, source?: Exclude<import("./types.js").Source, "profile">, by?: string | null) => Promise<Installation>;
+        update: (zip: Uint8Array, source?: import("./types.js").Source, by?: string | null) => Promise<Installation>;
+        confirm(slug: string, by?: string | null): Promise<Installation>;
         uninstall(slug: string): Promise<void>;
         preinstall(profile: Profile, packages: Uint8Array[]): Promise<Installation[]>;
         profile: () => Promise<Profile | null>;
@@ -63,9 +65,9 @@ export declare function createHost(opts: HostOptions): {
         privateDestinations: (slug: string) => Promise<string[]>;
         approved: (slug: string) => Promise<Record<string, string[]>>;
     };
-    install(zip: Uint8Array): Promise<Installation>;
-    update(zip: Uint8Array): Promise<Installation>;
-    confirm(slug: string): Promise<Installation>;
+    install(zip: Uint8Array, by?: string | null): Promise<Installation>;
+    update(zip: Uint8Array, by?: string | null): Promise<Installation>;
+    confirm(slug: string, by?: string | null): Promise<Installation>;
     uninstall(slug: string): Promise<void>;
     preinstall(profile: Profile, packages: Uint8Array[]): Promise<Installation[]>;
     call(slug: string, fn: string, input: unknown, caller: Caller): Promise<unknown>;

@@ -100,10 +100,10 @@ export async function judge(
   const { manifest } = inv.installation;
   const meta = isCore(name) ? ACTION_META[name] : null;
   const host = isHost(name) ? HOST_CALLS[name] : null;
-  const teamId = field(nested(input), "teamId") ?? inv.run.teamId;
+  let teamId = field(nested(input), "teamId") ?? inv.run.teamId;
   const row = {
     runId: inv.run.id,
-    teamId,
+    teamId: teamId as string | null,
     action: name,
     capability: meta?.capability ?? null,
     userPermission: inv.user?.permission ?? null,
@@ -138,15 +138,21 @@ export async function judge(
     return deny("FORBIDDEN", `${name} needs ${host.needs.join(" or ")} in the manifest`);
   if (name === "net.fetch" && !destinationAllowed(inv, field(input, "url") ?? ""))
     return deny("FORBIDDEN", `${field(input, "url")} is not an allowed destination`);
-  // Teams enabled: v1 is every team; per-team activation is only this line.
+  // The team the action touches is the resource's own, read from Deplo, never the caller's word.
+  const named =
+    meta && deps.core.target ? await deps.core.target(name, input).catch(() => null) : null;
+  if (named?.teamId) teamId = row.teamId = named.teamId;
+  if (inv.user && inv.run.teamId && named?.teamId && named.teamId !== inv.run.teamId)
+    return deny("FORBIDDEN", `${name} names something outside the team this was opened in`);
+  // Teams enabled: an extension switched off for a team never touches what that team owns.
   const teams = inv.installation.teams;
   if (teams !== "all" && teamId && !teams.includes(teamId))
     return deny("FORBIDDEN", `the extension is off for team ${teamId}`);
-  // The person: the function's permission, re-read now, and never one Deplo never grants.
+  // The person: the function's permission, re-read now on what the action names, never one Deplo never grants.
   if (inv.user) {
     if (NEVER.has(inv.user.permission))
       return deny("FORBIDDEN", `${inv.user.permission} is never granted to an extension`);
-    if (!(await deps.core.can(inv.user.id, inv.user.permission, inv.run.teamId)))
+    if (!(await deps.core.can(inv.user.id, inv.user.permission, inv.run.teamId, named)))
       return deny("FORBIDDEN", `the person no longer holds ${inv.user.permission}`);
   }
 

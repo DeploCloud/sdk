@@ -1,10 +1,11 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { schemaName } from "../manifest/index.js";
 import { NEVER_GRANTED, parsePermission } from "../v1/catalog.js";
 import { DeploError } from "../v1/errors.js";
 import { EVENTS, type EventName } from "../v1/events.js";
 import { SENSITIVE_CAPABILITIES } from "../v1/meta.js";
 import { SLOTS, type SlotContent, type SlotName } from "../v1/slots.js";
-import type { DbOp, FetchRequest, Row, Select, Where } from "../v1/types.js";
+import type { DbOp, FetchRequest, FetchResponse, Row, Select, Where } from "../v1/types.js";
 import { ACTION_TIMEOUT_MS, MAX_INVOCATION_MS } from "../worker/index.js";
 import { type BreakerState, closedBreaker, isOpen, recordFault } from "./breaker.js";
 import { dueMinutes } from "./cron.js";
@@ -25,6 +26,8 @@ export interface HostOptions {
   trustedKeys?: readonly string[];
   egress?: EgressPolicy;
   fetch?: Fetch;
+  // The core's own way out (Deplo: lib/outbound-url.ts); privateAllowed holds the hosts a person opted in.
+  outbound?: (req: FetchRequest, privateAllowed: readonly string[]) => Promise<FetchResponse>;
   limits?: { actionMs?: number; invocationMs?: number };
 }
 
@@ -60,6 +63,28 @@ export function createHost(opts: HostOptions) {
     sealer: opts.sealer,
     deploVersion: opts.deploVersion,
     trustedKeys: opts.trustedKeys ?? [],
+    // ext_<slug>'s DDL is a decision like any other: logged first, or it does not run.
+    async beforeDdl(i, _next, prev, by) {
+      const run = await store.log.openRun({
+        installationId: i.id,
+        slug: i.slug,
+        teamId: null,
+        userId: by,
+        trigger: "install",
+        mainAction: prev ? "update" : "install",
+      });
+      await store.log.record({
+        runId: run.id,
+        teamId: null,
+        superficial: false,
+        action: "db.migrate",
+        capability: "storage.write",
+        userPermission: null,
+        decision: "allow",
+        reason: null,
+        target: schemaName(i.slug),
+      });
+    },
   });
   const egress: EgressPolicy = opts.egress ?? { privateAllowed: [], denied: [] };
   const actionMs = opts.limits?.actionMs ?? ACTION_TIMEOUT_MS;
@@ -91,6 +116,7 @@ export function createHost(opts: HostOptions) {
         ...egress.privateAllowed,
         ...(await registry.privateDestinations(inv.installation.slug)),
       ];
+      if (opts.outbound) return opts.outbound(req, privateAllowed);
       return outboundFetch(req, { ...egress, privateAllowed }, opts.fetch);
     },
     "crypto.random": (i: { bytes: number }) => ({
@@ -236,17 +262,18 @@ export function createHost(opts: HostOptions) {
   return {
     registry,
     // Install, update and remove: the worker reloads on the next run.
-    async install(zip: Uint8Array) {
-      return registry.install(zip);
+    // by: the person who pressed the button, named on the install's run.
+    async install(zip: Uint8Array, by: string | null = null) {
+      return registry.install(zip, "upload", by);
     },
-    async update(zip: Uint8Array) {
-      const i = await registry.update(zip);
+    async update(zip: Uint8Array, by: string | null = null) {
+      const i = await registry.update(zip, "upload", by);
       if (!i.pending) await unload(i.slug);
       return i;
     },
-    async confirm(slug: string) {
+    async confirm(slug: string, by: string | null = null) {
       await unload(slug);
-      return registry.confirm(slug);
+      return registry.confirm(slug, by);
     },
     async uninstall(slug: string) {
       await unload(slug);
@@ -363,7 +390,8 @@ export function createHost(opts: HostOptions) {
           const items = [];
           for (const a of content.items) {
             const permission = i.manifest.actions?.[a.function];
-            if (!permission || !(await core.can(caller.user.id, permission, place.teamId)))
+            const on = { teamId: place.teamId, appId: place.appId, serverId: place.serverId };
+            if (!permission || !(await core.can(caller.user.id, permission, place.teamId, on)))
               continue;
             items.push({ ...a, sensitive: a.sensitive || SENSITIVE_CAPABILITIES.has(permission) });
           }

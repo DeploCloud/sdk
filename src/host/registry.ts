@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { diffDbSchema } from "../manifest/db.js";
+import { type DbSchema, diffDbSchema } from "../manifest/db.js";
 import type { Manifest } from "../manifest/schema.js";
 import { type CheckResult, checkPackage, sha256 } from "../package/check.js";
 import { signedBy } from "../package/sign.js";
@@ -21,6 +21,13 @@ export interface RegistryDeps {
   trustedKeys: readonly string[];
   deploVersion: string;
   sealer: Sealer;
+  // The Giudice's row for the DDL of ext_<slug>, written before it runs; a throw stops it.
+  beforeDdl?(
+    i: Installation,
+    next: DbSchema | null,
+    prev: DbSchema | null,
+    by: string | null,
+  ): Promise<void>;
 }
 
 export const DEFAULT_QUOTA_MB = 25;
@@ -84,7 +91,17 @@ export function createRegistry(deps: RegistryDeps) {
     return i;
   }
 
-  async function add(zip: Uint8Array, source: Source): Promise<Installation> {
+  async function migrate(
+    i: Installation,
+    next: DbSchema | null,
+    prev: DbSchema | null,
+    by: string | null,
+  ): Promise<void> {
+    await deps.beforeDdl?.(i, next, prev, by);
+    await store.ext(i.slug, prev).migrate(next ?? { tables: {} }, prev);
+  }
+
+  async function add(zip: Uint8Array, source: Source, by: string | null): Promise<Installation> {
     const r = checked(zip);
     const { manifest: m } = r;
     if (await get(m.slug)) no(`${m.slug} is already installed: update it instead`, "CONFLICT");
@@ -92,8 +109,8 @@ export function createRegistry(deps: RegistryDeps) {
       no(`${m.name} comes only with the ${m.profile} profile`, "FORBIDDEN");
     if (source !== "upload" && !r.signer)
       no(`${m.name} is not signed by a key Deplo trusts`, "FORBIDDEN");
-    await store.ext(m.slug, r.db).migrate(r.db ?? { tables: {} }, null);
-    return put(
+    // Recorded first, so the DDL's decision names an installation; a refused DDL takes it back.
+    const i = await put(
       {
         id: `exi_${randomUUID()}`,
         slug: m.slug,
@@ -110,11 +127,19 @@ export function createRegistry(deps: RegistryDeps) {
       },
       zip,
     );
+    try {
+      await migrate(i, r.db, null, by);
+    } catch (e) {
+      for (const k of ["inst", "pkg"]) await store.delete(`${k}:${m.slug}`);
+      cache.delete(m.slug);
+      throw e;
+    }
+    return i;
   }
 
-  async function apply(i: Installation, zip: Uint8Array): Promise<Installation> {
+  async function apply(i: Installation, zip: Uint8Array, by: string | null): Promise<Installation> {
     const r = checked(zip);
-    await store.ext(i.slug, i.db).migrate(r.db ?? { tables: {} }, i.db);
+    await migrate(i, r.db, i.db, by);
     await store.delete(`pkg-next:${i.slug}`);
     const keep = Object.keys(r.manifest.settings ?? {});
     const settings = (await read<Record<string, string | null>>(`settings:${i.slug}`)) ?? {};
@@ -137,7 +162,11 @@ export function createRegistry(deps: RegistryDeps) {
   }
 
   // An update that asks for more waits for a person's yes; the running version keeps working.
-  async function update(zip: Uint8Array, source: Source = "upload"): Promise<Installation> {
+  async function update(
+    zip: Uint8Array,
+    source: Source = "upload",
+    by: string | null = null,
+  ): Promise<Installation> {
     const r = checked(zip);
     const i = await must(r.manifest.slug);
     if (i.source === "profile" && source !== "profile")
@@ -149,7 +178,7 @@ export function createRegistry(deps: RegistryDeps) {
     const lost = i.db ? diffDbSchema(i.db, r.db ?? { tables: {} }) : [];
     if (lost.length) no(`the update would lose data: ${lost.join("; ")}`, "CONFLICT");
     const added = addedPermissions(i.manifest, r.manifest);
-    if (!added.length || source === "profile") return apply(i, zip);
+    if (!added.length || source === "profile") return apply(i, zip, by);
     await store.set(`pkg-next:${i.slug}`, b64(zip));
     const pending = { version: r.manifest.version, added };
     await write(`inst:${i.slug}`, { ...i, pending });
@@ -172,13 +201,17 @@ export function createRegistry(deps: RegistryDeps) {
       cache.set(slug, files);
       return files;
     },
-    install: (zip: Uint8Array, source: Exclude<Source, "profile"> = "upload") => add(zip, source),
+    install: (
+      zip: Uint8Array,
+      source: Exclude<Source, "profile"> = "upload",
+      by: string | null = null,
+    ) => add(zip, source, by),
     update,
-    async confirm(slug: string): Promise<Installation> {
+    async confirm(slug: string, by: string | null = null): Promise<Installation> {
       const i = await must(slug);
       const zip =
         (await store.get(`pkg-next:${slug}`)) ?? no(`${slug} has no update waiting`, "NOT_FOUND");
-      return apply(i, Buffer.from(zip, "base64"));
+      return apply(i, Buffer.from(zip, "base64"), by);
     },
     // Delete means delete: the code, its data, its settings. The decision log stays.
     async uninstall(slug: string): Promise<void> {
@@ -211,7 +244,7 @@ export function createRegistry(deps: RegistryDeps) {
         const i = await get(pin.slug);
         out.push(
           !i
-            ? await add(zip, "profile")
+            ? await add(zip, "profile", null)
             : i.version === pin.version
               ? i
               : await update(zip, "profile"),

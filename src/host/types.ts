@@ -22,12 +22,28 @@ export interface Alert {
   body: string;
 }
 
+// What an action names, as the core reads it: the team it belongs to and the resource itself.
+export interface Target {
+  teamId: string | null;
+  appId?: string;
+  databaseId?: string;
+  serverId?: string;
+}
+
 // Deplo's side of the boundary: lib/data behind the badge, the person's permissions, the instance.
 export interface Core {
   // Only the Giudice makes a Decision, so nothing reaches Deplo's Esecutore without one.
   run(d: Decision): Promise<unknown>;
-  // Re-read on every call: a function permission, a Deplo capability or an instance permission.
-  can(userId: string, permission: string, teamId: string | null): Promise<boolean>;
+  // Re-read on every call: a function permission, a Deplo capability or an instance permission,
+  // judged on the resource when the action names one (a role scoped to a folder holds it only there).
+  can(
+    userId: string,
+    permission: string,
+    teamId: string | null,
+    resource?: Target | null,
+  ): Promise<boolean>;
+  // The team of the App, database or server the input names, not the caller's; null when none.
+  target?(action: string, input: unknown): Promise<Target | null>;
   instance(): Promise<InstanceInfo>;
   // A Deplo move freezes the new instance: no trigger fires and no write lands.
   frozen(): Promise<boolean>;

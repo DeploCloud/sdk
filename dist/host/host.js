@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
+import { schemaName } from "../manifest/index.js";
 import { NEVER_GRANTED, parsePermission } from "../v1/catalog.js";
 import { DeploError } from "../v1/errors.js";
 import { EVENTS } from "../v1/events.js";
@@ -24,6 +25,28 @@ export function createHost(opts) {
         sealer: opts.sealer,
         deploVersion: opts.deploVersion,
         trustedKeys: opts.trustedKeys ?? [],
+        // ext_<slug>'s DDL is a decision like any other: logged first, or it does not run.
+        async beforeDdl(i, _next, prev, by) {
+            const run = await store.log.openRun({
+                installationId: i.id,
+                slug: i.slug,
+                teamId: null,
+                userId: by,
+                trigger: "install",
+                mainAction: prev ? "update" : "install",
+            });
+            await store.log.record({
+                runId: run.id,
+                teamId: null,
+                superficial: false,
+                action: "db.migrate",
+                capability: "storage.write",
+                userPermission: null,
+                decision: "allow",
+                reason: null,
+                target: schemaName(i.slug),
+            });
+        },
     });
     const egress = opts.egress ?? { privateAllowed: [], denied: [] };
     const actionMs = opts.limits?.actionMs ?? ACTION_TIMEOUT_MS;
@@ -53,6 +76,8 @@ export function createHost(opts) {
                 ...egress.privateAllowed,
                 ...(await registry.privateDestinations(inv.installation.slug)),
             ];
+            if (opts.outbound)
+                return opts.outbound(req, privateAllowed);
             return outboundFetch(req, { ...egress, privateAllowed }, opts.fetch);
         },
         "crypto.random": (i) => ({
@@ -171,18 +196,19 @@ export function createHost(opts) {
     return {
         registry,
         // Install, update and remove: the worker reloads on the next run.
-        async install(zip) {
-            return registry.install(zip);
+        // by: the person who pressed the button, named on the install's run.
+        async install(zip, by = null) {
+            return registry.install(zip, "upload", by);
         },
-        async update(zip) {
-            const i = await registry.update(zip);
+        async update(zip, by = null) {
+            const i = await registry.update(zip, "upload", by);
             if (!i.pending)
                 await unload(i.slug);
             return i;
         },
-        async confirm(slug) {
+        async confirm(slug, by = null) {
             await unload(slug);
-            return registry.confirm(slug);
+            return registry.confirm(slug, by);
         },
         async uninstall(slug) {
             await unload(slug);
@@ -275,7 +301,8 @@ export function createHost(opts) {
                     const items = [];
                     for (const a of content.items) {
                         const permission = i.manifest.actions?.[a.function];
-                        if (!permission || !(await core.can(caller.user.id, permission, place.teamId)))
+                        const on = { teamId: place.teamId, appId: place.appId, serverId: place.serverId };
+                        if (!permission || !(await core.can(caller.user.id, permission, place.teamId, on)))
                             continue;
                         items.push({ ...a, sensitive: a.sensitive || SENSITIVE_CAPABILITIES.has(permission) });
                     }

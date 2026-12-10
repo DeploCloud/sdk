@@ -61,7 +61,11 @@ export function createRegistry(deps) {
         await write(`inst:${i.slug}`, i);
         return i;
     }
-    async function add(zip, source) {
+    async function migrate(i, next, prev, by) {
+        await deps.beforeDdl?.(i, next, prev, by);
+        await store.ext(i.slug, prev).migrate(next ?? { tables: {} }, prev);
+    }
+    async function add(zip, source, by) {
         const r = checked(zip);
         const { manifest: m } = r;
         if (await get(m.slug))
@@ -70,8 +74,8 @@ export function createRegistry(deps) {
             no(`${m.name} comes only with the ${m.profile} profile`, "FORBIDDEN");
         if (source !== "upload" && !r.signer)
             no(`${m.name} is not signed by a key Deplo trusts`, "FORBIDDEN");
-        await store.ext(m.slug, r.db).migrate(r.db ?? { tables: {} }, null);
-        return put({
+        // Recorded first, so the DDL's decision names an installation; a refused DDL takes it back.
+        const i = await put({
             id: `exi_${randomUUID()}`,
             slug: m.slug,
             version: m.version,
@@ -85,10 +89,20 @@ export function createRegistry(deps) {
             installedAt: new Date().toISOString(),
             pending: null,
         }, zip);
+        try {
+            await migrate(i, r.db, null, by);
+        }
+        catch (e) {
+            for (const k of ["inst", "pkg"])
+                await store.delete(`${k}:${m.slug}`);
+            cache.delete(m.slug);
+            throw e;
+        }
+        return i;
     }
-    async function apply(i, zip) {
+    async function apply(i, zip, by) {
         const r = checked(zip);
-        await store.ext(i.slug, i.db).migrate(r.db ?? { tables: {} }, i.db);
+        await migrate(i, r.db, i.db, by);
         await store.delete(`pkg-next:${i.slug}`);
         const keep = Object.keys(r.manifest.settings ?? {});
         const settings = (await read(`settings:${i.slug}`)) ?? {};
@@ -104,7 +118,7 @@ export function createRegistry(deps) {
         }, zip);
     }
     // An update that asks for more waits for a person's yes; the running version keeps working.
-    async function update(zip, source = "upload") {
+    async function update(zip, source = "upload", by = null) {
         const r = checked(zip);
         const i = await must(r.manifest.slug);
         if (i.source === "profile" && source !== "profile")
@@ -118,7 +132,7 @@ export function createRegistry(deps) {
             no(`the update would lose data: ${lost.join("; ")}`, "CONFLICT");
         const added = addedPermissions(i.manifest, r.manifest);
         if (!added.length || source === "profile")
-            return apply(i, zip);
+            return apply(i, zip, by);
         await store.set(`pkg-next:${i.slug}`, b64(zip));
         const pending = { version: r.manifest.version, added };
         await write(`inst:${i.slug}`, { ...i, pending });
@@ -139,12 +153,12 @@ export function createRegistry(deps) {
             cache.set(slug, files);
             return files;
         },
-        install: (zip, source = "upload") => add(zip, source),
+        install: (zip, source = "upload", by = null) => add(zip, source, by),
         update,
-        async confirm(slug) {
+        async confirm(slug, by = null) {
             const i = await must(slug);
             const zip = (await store.get(`pkg-next:${slug}`)) ?? no(`${slug} has no update waiting`, "NOT_FOUND");
-            return apply(i, Buffer.from(zip, "base64"));
+            return apply(i, Buffer.from(zip, "base64"), by);
         },
         // Delete means delete: the code, its data, its settings. The decision log stays.
         async uninstall(slug) {
@@ -177,7 +191,7 @@ export function createRegistry(deps) {
                     no(`${pin.slug} is not for the ${profile.name} profile`);
                 const i = await get(pin.slug);
                 out.push(!i
-                    ? await add(zip, "profile")
+                    ? await add(zip, "profile", null)
                     : i.version === pin.version
                         ? i
                         : await update(zip, "profile"));

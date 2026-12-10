@@ -59,7 +59,10 @@ const seen: string[] = [];
 const badges: string[] = [];
 const worker = defineWorker({
   onSchedule: { check: async () => (await deplo.call("apps.list", {})).length },
-  onEvent: { "app.down": async (ctx) => seen.push((ctx.payload as { appId: string }).appId) },
+  onEvent: {
+    "app.down": async (ctx) => seen.push((ctx.payload as { appId: string }).appId),
+    "app.up": async () => deplo.call("apps.restart", { appId: "prj_1" }),
+  },
   functions: {
     "uptime.add_check": async (ctx) => {
       if ((ctx.input as { crash?: boolean }).crash)
@@ -80,7 +83,9 @@ const worker = defineWorker({
   },
 });
 
-function setup(over: { can?: Core["can"]; frozen?: boolean; keys?: string[] } = {}) {
+function setup(
+  over: { can?: Core["can"]; target?: Core["target"]; frozen?: boolean; keys?: string[] } = {},
+) {
   const alerts: string[] = [];
   const core: Core = {
     async run({ action, input, badge }) {
@@ -92,6 +97,7 @@ function setup(over: { can?: Core["can"]; frozen?: boolean; keys?: string[] } = 
       throw new Error(`no ${action}`);
     },
     can: over.can ?? (async (_u, p) => p !== "manage_monitoring"),
+    target: over.target,
     instance: async () => ({ url: "https://deplo.test", name: "Acme", locale: "it" }),
     frozen: async () => !!over.frozen,
     alert: async (a) => void alerts.push(a.title),
@@ -112,8 +118,14 @@ describe("the Extension Host", () => {
   test("install: checks, signature, grants in plain words, an update that asks more waits", async () => {
     const key = generateSigningKey();
     const { host, store } = setup({ keys: [key.publicKey] });
-    const i = await host.install(depx(base()));
+    const i = await host.install(depx(base()), "usr_admin");
     expect(i).toMatchObject({ slug: "uptime", verified: false, source: "upload", quotaMb: 25 });
+    const [ddl] = await store.log.runs({ slug: "uptime" });
+    expect(ddl).toMatchObject({ trigger: "install", userId: "usr_admin", mainAction: "install" });
+    expect((await store.log.decisions(ddl?.id as string))[0]).toMatchObject({
+      action: "db.migrate",
+      target: "ext_uptime",
+    });
     const signed = signDepx(depx(base({ version: "1.3.0" })), key.privateKey);
     expect((await host.update(signed)).verified).toBe(true);
     await expect(host.install(depx(base()))).rejects.toMatchObject({ code: "CONFLICT" });
@@ -185,6 +197,35 @@ describe("the Extension Host", () => {
         d.superficial,
       ]),
     ).toEqual([["apps.restart", "allow", false]]);
+  });
+
+  test("the team an action touches is the resource's own, and the person is judged there", async () => {
+    const seenBy: unknown[] = [];
+    const { host } = setup({
+      target: async (_a, input) => ({
+        teamId: (input as { appId: string }).appId === "prj_1" ? "team_2" : "team_1",
+        appId: (input as { appId: string }).appId,
+      }),
+      can: async (_u, p, _t, resource) => {
+        seenBy.push(resource);
+        return p !== "manage_monitoring";
+      },
+    });
+    await host.install(
+      depx(base({ permissions: [...base().permissions, "events.subscribe: app.up"] })),
+    );
+    const caller = { user: { id: "usr_1", name: "Ada" }, teamId: "team_1" };
+    await expect(host.call("uptime", "uptime.add_check", {}, caller)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    // No person: the extension switched off for team_2 cannot touch its App from team_1's event.
+    await host.registry.setTeams("uptime", ["team_1"]);
+    const up = { teamId: "team_1", appId: "prj_9", appName: "web", downForMs: 1 };
+    expect(await host.emit("app.up", up)).toEqual({ delivered: [], failed: ["uptime"] });
+    await host.registry.setTeams("uptime", "all");
+    expect(await host.emit("app.up", up)).toEqual({ delivered: ["uptime"], failed: [] });
+    await host.call("uptime", "uptime.add_check", {}, { ...caller, teamId: "team_2" });
+    expect(seenBy.at(-1)).toEqual({ teamId: "team_2", appId: "prj_1" });
   });
 
   test("cron under a lease, events to subscribers, slots filtered by the person", async () => {
