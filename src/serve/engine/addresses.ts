@@ -31,9 +31,17 @@ export function addresses(s: EngineState) {
   async function nameApp(appId: string, address: string): Promise<string> {
     const a = await appRec(appId);
     const name = `${a.slug}.${hostLabel(address)}.deplo.site`;
+    // Routed like the App's own address: a stack needs to know which container answers.
+    const { domains } = await gql<{
+      domains: { primary: boolean | null; service: string | null; port: number | null }[];
+    }>(`{ domains(appId: ${lit(appId)}) { primary service port } }`, {}, a.teamId).catch(() => ({
+      domains: [],
+    }));
+    const own = domains.find((x) => x.primary) ?? domains[0];
+    const c = own?.service ? { service: own.service, port: own.port } : null;
     const d = await gql<{ addDomain: { id: string } }>(
-      `mutation($n: String!) { addDomain(appId: ${lit(appId)}, name: $n) { id } }`,
-      { n: name },
+      `mutation($n: String!, $c: DomainConfigInput) { addDomain(appId: ${lit(appId)}, name: $n, config: $c) { id } }`,
+      { n: name, c },
       a.teamId,
     );
     await rec.put("ipdomain", address, { id: d.addDomain.id, teamId: a.teamId });

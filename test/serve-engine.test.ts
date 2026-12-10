@@ -25,7 +25,7 @@ function fakeDeplo() {
     backups: [] as { status: string; sizeBytes: number }[],
     destinations: [] as { id: string }[],
     serverStatus: "online",
-    domains: new Map<string, { appId: string; name: string }>(),
+    domains: new Map<string, { appId: string; name: string; service?: string; port?: number }>(),
     users: [] as { userId: string; name: string; isInstanceAdmin: boolean; suspended: boolean }[],
     members: new Map<string, Set<string>>(),
     refuseMembers: false,
@@ -98,10 +98,13 @@ function fakeDeplo() {
         throw new DeploError("NOT_FOUND", "Member not found");
       out[op] = true;
     }
+    if (op === "domains") out[op] = [{ primary: true, service: "web", port: 8080 }];
     if (op === "removeDomain") out[op] = live.domains.delete(arg("id") as string);
     if (op === "addDomain") {
       const id = `dom_${++n}`;
-      live.domains.set(id, { appId: arg("appId") as string, name: v.n as string });
+      // A stack routes a domain to one of its containers, as its generated address does.
+      if (!v.c) throw new DeploError("BAD_INPUT", "Select the container this domain routes to.");
+      live.domains.set(id, { appId: arg("appId") as string, name: v.n as string, ...v.c });
       out[op] = { id };
     }
     if (op === "appLogsSnapshot")
@@ -279,7 +282,7 @@ describe("serve engine", () => {
     // The dedicated address carries a name of its own, moved with it.
     expect(moved.urls).toEqual([{ appId: app.appId, url: "https://blog.203-0-113-60.deplo.site" }]);
     expect([...d.live.domains.values()]).toEqual([
-      { appId: app.appId, name: "blog.203-0-113-60.deplo.site" },
+      { appId: app.appId, name: "blog.203-0-113-60.deplo.site", service: "web", port: 8080 },
     ]);
 
     const gone = await run<{ state: string }>("services.terminate", {
