@@ -444,6 +444,16 @@ describe("serve engine", () => {
       "deployment.succeeded",
     ]);
     expect(await e.watch()).toEqual([]);
+    // An App born after the first look is new, not already known: its first deploy counts.
+    d.apps.set("prj_new", {
+      id: "prj_new",
+      slug: "fresh",
+      serverId: "srv_a",
+      status: "error",
+      teamId,
+      latestDeployment: { id: "dpl_2", status: "error" },
+    });
+    expect((await e.watch()).map((f) => f.event)).toEqual(["deployment.failed"]);
   });
 
   test("logs go through Deplo's MCP when its GraphQL has none", async () => {

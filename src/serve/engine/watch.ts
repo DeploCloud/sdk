@@ -73,12 +73,13 @@ export function watch(s: EngineState) {
     if (cur) await rec.put("usagecur", a.appId, cur);
   }
 
-  // Compares Deplo's Apps and servers with what it saw last time; the first sight fires nothing.
+  // Compares Deplo's Apps and servers with what it saw last time; the first look fires nothing.
   async function events(): Promise<Fired[]> {
     const fired: Fired[] = [];
+    const looked = !!(await rec.get<boolean>("config", "watched"));
     const teams = (await gql<{ myTeams: { id: string }[] }>("{ myTeams { id } }")).myTeams;
     for (const { id: teamId } of teams)
-      for (const a of await appsOf(teamId)) fired.push(...(await appEvents(teamId, a)));
+      for (const a of await appsOf(teamId)) fired.push(...(await appEvents(teamId, a, looked)));
     for (const v of await servers()) {
       const was = await rec.get<Seen>("seen", `srv:${v.id}`);
       const down = v.status === "offline" || v.status === "error";
@@ -97,11 +98,14 @@ export function watch(s: EngineState) {
           fired.push({ event: "server.online", payload: { serverId: v.id, serverName: v.name } });
       }
     }
+    if (!looked) await rec.put("config", "watched", true);
     return fired;
   }
 
-  async function appEvents(teamId: string, a: DeploApp): Promise<Fired[]> {
-    const was = await rec.get<Seen>("seen", `app:${a.id}`);
+  async function appEvents(teamId: string, a: DeploApp, looked: boolean): Promise<Fired[]> {
+    const stored = await rec.get<Seen>("seen", `app:${a.id}`);
+    // After the first look an unseen App is new: no deploy of it was seen yet.
+    const was = stored ?? (looked ? { status: a.status, deployment: null, since: now() } : null);
     const d = a.latestDeployment;
     const done = d && (d.status === "ready" || d.status === "error") ? `${d.id}:${d.status}` : null;
     const next: Seen = {
@@ -109,7 +113,7 @@ export function watch(s: EngineState) {
       deployment: done ?? was?.deployment ?? null,
       since: was && was.status === a.status ? was.since : now(),
     };
-    if (!was || was.status !== next.status || was.deployment !== next.deployment)
+    if (!stored || was?.status !== next.status || was.deployment !== next.deployment)
       await rec.put("seen", `app:${a.id}`, next);
     if (!was) return [];
     const app = { teamId, appId: a.id, appName: a.name };
