@@ -214,7 +214,7 @@ The Extension Host and its Shell beside a Deplo that does not have them yet: pag
 | `EXT_BRAND`, `EXT_BRAND_LOGO` | The instance's name and logo |
 | `EXT_PROFILE`, `EXT_PACKAGES`, `EXT_TRUSTED_KEYS` | A profile, the folder of its signed `.depx`, the keys that sign them |
 | `EXT_DENIED_CIDRS`, `EXT_PRIVATE_OK` | Networks no extension reaches; private addresses one may |
-| `EXT_EXTRA_ADDRESSES` | Addresses a server has beyond its own, by server name (`{"srv-1": ["203.0.113.60"]}`) |
+| `EXT_EXTRA_ADDRESSES` | Addresses a server has beyond its own, by server name (`{"srv-1": ["203.0.113.60"]}`); a free one listed under another server moves there |
 | `PORT`, `HOST` | Where it listens: `4300` on every address by default |
 
 People sign in with their Deplo email and password (two-factor accounts with an API token); the

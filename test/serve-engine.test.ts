@@ -305,6 +305,30 @@ describe("serve engine", () => {
     expect(d.calls).toContain("deleteTeam");
   });
 
+  test("a free address follows the server it is configured on", async () => {
+    const d = fakeDeplo();
+    const sql = await db();
+    const on = (server: string) =>
+      deploEngine({
+        ...d,
+        sql,
+        deploUrl: "https://d",
+        publicUrl: "https://x",
+        brand: "Acme",
+        extraAddresses: { [server]: ["203.0.113.70"] },
+        ownPermission: async () => null,
+      });
+    const where = async (server: string) =>
+      (
+        (await on(server).core.run("ip.pool.read", {}, badge)) as {
+          address: string;
+          serverId: string;
+        }[]
+      ).find((a) => a.address === "203.0.113.70")?.serverId;
+    expect(await where("a")).toBe("srv_a");
+    expect(await where("b")).toBe("srv_b");
+  });
+
   test("a grace period ends in the sweep", async () => {
     const d = fakeDeplo();
     const e = deploEngine({

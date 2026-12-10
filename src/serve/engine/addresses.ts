@@ -9,22 +9,24 @@ export function addresses(s: EngineState) {
   const { o, gql, rec, servers, appRec, appBySlug } = s;
 
   async function pool(): Promise<IpRec[]> {
-    const known = await rec.list<IpRec>("ip");
-    const have = new Set(known.map((a) => a.address));
+    const known = new Map((await rec.list<IpRec>("ip")).map((a) => [a.address, a]));
     for (const s of await servers()) {
       const fresh = [
         ...(s.ip ? [{ address: s.ip, pool: "shared" as const }] : []),
         ...(o.extraAddresses?.[s.name] ?? []).map((address) => ({ address, pool: "out" as const })),
       ];
       for (const f of fresh) {
-        if (have.has(f.address)) continue;
-        const r: IpRec = { ...f, serverId: s.id, assignedTo: null, assignedAt: null };
+        const was = known.get(f.address);
+        // A free address moved to another server by the admin follows it; one in use waits.
+        if (was && (was.serverId === s.id || was.assignedTo)) continue;
+        const r: IpRec = was
+          ? { ...was, serverId: s.id }
+          : { ...f, serverId: s.id, assignedTo: null, assignedAt: null };
         await rec.put("ip", r.address, r);
-        known.push(r);
-        have.add(f.address);
+        known.set(r.address, r);
       }
     }
-    return known;
+    return [...known.values()];
   }
 
   // A dedicated address gets a deplo.site name that resolves to it, so the App answers there.
