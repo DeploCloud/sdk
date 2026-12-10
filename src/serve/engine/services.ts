@@ -284,12 +284,9 @@ export function services(s: EngineState, ip: Addresses) {
           a.teamId,
         );
         await rec.put("app", a.appId, { ...a, serverId: i.serverId });
-        urls.push({
-          appId: a.appId,
-          url: (await appBySlug(a.teamId, a.slug))?.productionUrl ?? null,
-        });
         const to = await assign({ appId: a.appId }, held ? "dedicated" : "shared", i.serverId);
-        if (from && from !== to) addresses.push({ from, to });
+        urls.push({ appId: a.appId, url: to.url });
+        if (from && from !== to.address) addresses.push({ from, to: to.address });
       }
       const teamId = "teamId" in t ? t.teamId : (apps[0] as AppRec).teamId;
       return {
@@ -333,17 +330,6 @@ export function services(s: EngineState, ip: Addresses) {
       };
     },
     "servers.capacity.read": () => capacity(),
-    async "usage.read"(i: ServiceTarget & { period: string }) {
-      const apps = await appsOfTarget("appId" in i ? { appId: i.appId } : { teamId: i.teamId });
-      return {
-        period: i.period,
-        cpuSecondsUsed: 0,
-        memoryPeakMb: limitsOf(apps).memoryMb,
-        diskBytes: 0,
-        backupBytes: 0,
-        trafficOutBytes: 0,
-      };
-    },
   };
 
   return {

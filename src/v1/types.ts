@@ -241,7 +241,8 @@ export interface TypedActions {
   // An App holds one address: a new one replaces it, and a dedicated one it held returns to the pool.
   "ip.assign": {
     input: { target: ServiceTarget; kind: IpKind; serverId: string };
-    output: { address: string };
+    // url: where an App answers through this address; null for a team.
+    output: { address: string; url: string | null };
   };
   "ip.release": { input: { address: string }; output: { released: true } };
   "ip.pool.read": { input: Page & { serverId?: string; teamId?: string }; output: IpAddress[] };

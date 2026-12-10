@@ -1,6 +1,6 @@
 import type { Sql } from "../../host/postgres.js";
 import type { ServiceTarget } from "../../v1/types.js";
-import { type Gql, shapes } from "../graphql.js";
+import { type Gql, type Mcp, shapes } from "../graphql.js";
 import {
   APP_FIELDS,
   type AppRec,
@@ -18,6 +18,8 @@ export interface EngineOptions {
   gql: Gql;
   // The same API without a token, for the public registration step.
   publicGql: Gql;
+  // Deplo's MCP server, for what this Deplo's GraphQL cannot read.
+  mcp?: Mcp;
   sql: Sql;
   deploUrl: string;
   // Where this host answers: activation links point at its /activate page.

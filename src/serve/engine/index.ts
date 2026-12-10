@@ -9,6 +9,7 @@ import { addresses } from "./addresses.js";
 import { no, now, type OutboxRec, toApp, toAppWithDeploy } from "./records.js";
 import { services } from "./services.js";
 import { type EngineOptions, engineState } from "./state.js";
+import { watch } from "./watch.js";
 
 export { ENGINE_DDL, type OutboxRec } from "./records.js";
 export type { EngineOptions } from "./state.js";
@@ -25,18 +26,31 @@ export function deploEngine(o: EngineOptions) {
   const ip = addresses(s);
   const svc = services(s, ip);
   const acc = accounts(s);
+  const seen = watch(s);
 
   const run: Record<string, (i: never) => unknown> = {
     ...acc.actions,
     ...svc.actions,
     ...ip.actions,
-    "setup.read": (): SetupStep[] =>
-      (["branding", "appDomain", "email", "backups"] as const).map((step) => ({
+    "usage.read": (i: Parameters<typeof seen.usage>[0]) => seen.usage(i),
+    // The panel's four setup steps as this Deplo really stands; a step it cannot do says why.
+    async "setup.read"(): Promise<SetupStep[]> {
+      const d = await gql<{ backupDestinations: { id: string }[] | null }>(
+        "{ backupDestinations { id } }",
+      ).catch(() => ({ backupDestinations: null }));
+      const step = (step: SetupStep["step"], done: boolean, problem: string | null = null) => ({
         step,
-        done: true,
-        problem: null,
+        done,
+        problem,
         path: `/settings/platform/${step}`,
-      })),
+      });
+      return [
+        step("branding", o.brand !== "Deplo"),
+        step("appDomain", false, "this Deplo gives Apps generated addresses only"),
+        step("email", false, "this Deplo cannot send email yet: messages wait in the outbox"),
+        step("backups", !!d.backupDestinations?.length),
+      ];
+    },
     async "templates.list"(): Promise<Template[]> {
       const d = await gql<{
         templateVariants: {
@@ -80,16 +94,16 @@ export function deploEngine(o: EngineOptions) {
       return { accepted: true };
     },
     async "logs.read"(i: { appId: string; lines?: number; container?: string }, teamId: string) {
-      const d = await gql<{
-        appLogsSnapshot: { container: string; text: string; truncated: boolean } | null;
-      }>(
+      type Snapshot = { container: string; text: string; truncated: boolean } | null;
+      const d = await gql<{ appLogsSnapshot: Snapshot }>(
         `query($l: Int, $c: String) { appLogsSnapshot(appId: ${lit(i.appId)}, lines: $l, container: $c) { container text truncated } }`,
         { l: i.lines ?? 100, c: i.container ?? null },
         teamId,
-      ).catch((e: { schema?: boolean }) => {
-        throw e.schema
-          ? new DeploError("UNAVAILABLE", "this Deplo cannot read logs over its API yet")
-          : e;
+      ).catch(async (e: { schema?: boolean }) => {
+        if (!e.schema) throw e;
+        if (!o.mcp) throw new DeploError("UNAVAILABLE", "this Deplo cannot read logs over its API");
+        const args = { kind: "app", id: i.appId, lines: i.lines ?? 100, container: i.container };
+        return { appLogsSnapshot: await o.mcp<Snapshot>("logs", args, teamId) };
       });
       const s = d.appLogsSnapshot;
       return {
@@ -144,5 +158,16 @@ export function deploEngine(o: EngineOptions) {
     },
   };
 
-  return { core, outbox: acc.outbox, activate: acc.activate, sweep: svc.sweep };
+  return {
+    core,
+    outbox: acc.outbox,
+    activate: acc.activate,
+    signInByLink: acc.signInByLink,
+    sessions: acc.sessions,
+    async sweep() {
+      await acc.sessions.sweep();
+      return svc.sweep();
+    },
+    watch: () => seen.tick(),
+  };
 }

@@ -7,7 +7,7 @@ import { isEvent } from "../v1/events.js";
 import { isSlot } from "../v1/slots.js";
 import { deploGraphql, shapes } from "./graphql.js";
 import type { HostOps } from "./ops.js";
-import { ACTIVATE_HTML, SHELL_HTML, SHELL_JS } from "./page.js";
+import { ACTIVATE_HTML, LINK_HTML, SHELL_HTML, SHELL_JS } from "./page.js";
 
 export interface Person {
   id: string;
@@ -49,8 +49,6 @@ export interface FrontOptions {
 export function front(o: FrontOptions) {
   const { ops } = o;
   const ctxKey = createHmac("sha256", o.secret).update("shell-context").digest("base64url");
-  // ponytail: sessions in memory, signing in again after a restart; a table if serve runs twice.
-  const sessions = new Map<string, Person & { exp: number }>();
   const secure = o.publicUrl.startsWith("https:");
 
   // A person proves who they are with their own Deplo API token; Deplo answers, serve keeps only the answer.
@@ -117,10 +115,17 @@ export function front(o: FrontOptions) {
     };
   }
 
+  // A new session for this person; the cookie that carries it.
+  async function open(p: Person, sameSite: "Strict" | "Lax" = "Strict") {
+    const sid = randomBytes(24).toString("base64url");
+    await ops.sessionPut(sid, { ...p, exp: Date.now() + SESSION_TTL_MS });
+    return `ext_sid=${sid}; Path=/; HttpOnly; SameSite=${sameSite}; Max-Age=${SESSION_TTL_MS / 1000}${secure ? "; Secure" : ""}`;
+  }
+
   async function person(req: Request): Promise<Person> {
     if (o.devPerson) return o.devPerson;
     const sid = /(?:^|;\s*)ext_sid=([\w-]+)/.exec(req.headers.get("cookie") ?? "")?.[1];
-    const s = sid ? sessions.get(sid) : undefined;
+    const s = sid ? ((await ops.sessionGet(sid)) as (Person & { exp: number }) | null) : null;
     if (s && s.exp > Date.now()) return s;
     const bearer = /^Bearer (.+)$/.exec(req.headers.get("authorization") ?? "")?.[1];
     if (bearer) return signIn(bearer);
@@ -211,10 +216,31 @@ export function front(o: FrontOptions) {
         : b.token
           ? await signIn(b.token)
           : await withPassword(b.email ?? "", b.password ?? "");
-      const sid = randomBytes(24).toString("base64url");
-      sessions.set(sid, { ...p, exp: Date.now() + SESSION_TTL_MS });
-      const cookie = `ext_sid=${sid}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_TTL_MS / 1000}${secure ? "; Secure" : ""}`;
-      return json(200, p, { "set-cookie": cookie });
+      return json(200, p, { "set-cookie": await open(p) });
+    }
+    // A sign-in link from users.sso_link: Lax, since the person arrives from another site.
+    if (seg[0] === "sso" && seg[1] && m === "GET") {
+      const html = (msg: string) =>
+        new Response(LINK_HTML(o.brand, msg), {
+          status: 400,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "content-security-policy": SHELL_CSP,
+          },
+        });
+      return ops.signInByLink(seg[1]).then(
+        async (p) => {
+          const person = p as Person;
+          return new Response(null, {
+            status: 302,
+            headers: {
+              location: `/?team=${encodeURIComponent(person.teams[0]?.id ?? "")}#/apps`,
+              "set-cookie": await open(person, "Lax"),
+            },
+          });
+        },
+        (e: DeploError) => html(e.message),
+      );
     }
     // Signed out is an answer, not an error: the Shell asks on every load.
     if (path === "/session" && m === "GET")
@@ -224,7 +250,7 @@ export function front(o: FrontOptions) {
       );
     if (path === "/session" && m === "DELETE") {
       const sid = /(?:^|;\s*)ext_sid=([\w-]+)/.exec(req.headers.get("cookie") ?? "")?.[1];
-      if (sid) sessions.delete(sid);
+      if (sid) await ops.sessionDel(sid);
       return json(200, { ok: true }, { "set-cookie": "ext_sid=; Path=/; Max-Age=0" });
     }
 

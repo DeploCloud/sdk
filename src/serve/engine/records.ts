@@ -37,6 +37,18 @@ export function records(sql: Sql) {
     async del(kind: string, id: string): Promise<void> {
       await sql.query("delete from engine_records where kind = $1 and id = $2", [kind, id]);
     },
+    // Read and delete in one statement: a single-use record is used once even by two racing requests.
+    async take<T>(kind: string, id: string): Promise<T | null> {
+      const r = await sql.query(
+        "delete from engine_records where kind = $1 and id = $2 returning data",
+        [kind, id],
+      );
+      return r[0] ? (JSON.parse(r[0].data as string) as T) : null;
+    },
+    async entries<T>(kind: string): Promise<[string, T][]> {
+      const r = await sql.query("select id, data from engine_records where kind = $1", [kind]);
+      return r.map((x) => [x.id as string, JSON.parse(x.data as string) as T]);
+    },
     async list<T>(kind: string): Promise<T[]> {
       const r = await sql.query("select data from engine_records where kind = $1 order by id", [
         kind,

@@ -86,7 +86,15 @@ export function accounts(s: EngineState) {
       } satisfies LinkRec);
       return { url: `${o.publicUrl.replace(/\/$/, "")}/activate/${token}`, expiresAt };
     },
-    "users.sso_link": () => no("UNAVAILABLE", "this Deplo cannot sign a person in by link yet"),
+    // Deplo has no sign-in by link yet, so the link opens this Shell, for one minute and once.
+    async "users.sso_link"(i: { userId: string; teamId: string }) {
+      const u = await user(i.userId);
+      if ((await team(i.teamId)).owner !== u.userId) no("FORBIDDEN", "this team is not theirs");
+      const token = randomBytes(24).toString("base64url");
+      const expiresAt = new Date(Date.now() + 60_000).toISOString();
+      await rec.put("sso", token, { token, userId: u.userId, teamId: i.teamId, expiresAt });
+      return { url: `${o.publicUrl.replace(/\/$/, "")}/sso/${token}`, expiresAt };
+    },
     async "users.export"(i: { userId: string }) {
       const u = await user(i.userId);
       const teams = (await rec.list<TeamRec>("team")).filter((t) => t.owner === u.userId);
@@ -180,6 +188,30 @@ export function accounts(s: EngineState) {
   return {
     actions,
     outbox: async () => (await rec.list<OutboxRec>("outbox")).reverse(),
+    // The person behind a sign-in link, with the link's team first; the link is gone after this.
+    async signInByLink(token: string) {
+      const l =
+        (await rec.take<{ userId: string; teamId: string; expiresAt: string }>("sso", token)) ??
+        no("NOT_FOUND", "this link is not valid or was used");
+      if (l.expiresAt < now()) no("CONFLICT", "this link ran out: ask for a new one");
+      if ((await s.users()).find((x) => x.userId === l.userId)?.suspended ?? true)
+        no("FORBIDDEN", "this account cannot sign in");
+      const u = await user(l.userId);
+      const teams = (await rec.list<TeamRec>("team"))
+        .filter((t) => t.owner === u.userId)
+        .sort((a, b) => Number(b.teamId === l.teamId) - Number(a.teamId === l.teamId))
+        .map((t) => ({ id: t.teamId, name: t.name, rank: "member" }));
+      return { id: u.userId, name: u.name, locale: u.locale ?? "en", admin: false, teams };
+    },
+    sessions: {
+      get: (sid: string) => rec.get<{ exp: number }>("session", sid),
+      put: (sid: string, s: { exp: number }) => rec.put("session", sid, s),
+      del: (sid: string) => rec.del("session", sid),
+      async sweep() {
+        for (const [id, x] of await rec.entries<{ exp: number }>("session"))
+          if (x.exp < Date.now()) await rec.del("session", id);
+      },
+    },
     // The person's half of an activation link: their own password, set through the admin API.
     async activate(token: string, password: string): Promise<void> {
       const l =

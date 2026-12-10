@@ -41,6 +41,44 @@ export function deploGraphql(url: string, token: string, f: Fetch = fetch): Gql 
   };
 }
 
+export type Mcp = <T>(tool: string, args: Record<string, unknown>, teamId?: string) => Promise<T>;
+
+// Deplo's MCP server, same token and gates: it reads what an older Deplo's GraphQL lacks (logs).
+export function deploMcp(url: string, token: string, f: Fetch = fetch): Mcp {
+  return async <T>(tool: string, args: Record<string, unknown>, teamId?: string) => {
+    const res = await f(`${url.replace(/\/$/, "")}/api/mcp`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+        authorization: `Bearer ${token}`,
+        ...(teamId ? { "x-deplo-team": teamId } : {}),
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: tool, arguments: args },
+      }),
+    }).catch((e: Error) => {
+      throw new DeploError("UNAVAILABLE", `Deplo did not answer: ${e.message}`);
+    });
+    const text = await res.text();
+    const body = text.trimStart().startsWith("{") ? text : (/^data: (.*)$/m.exec(text)?.[1] ?? "");
+    const j = JSON.parse(body || "{}") as {
+      result?: { isError?: boolean; content?: { text?: string }[] };
+      error?: { message: string };
+    };
+    const out = j.result?.content?.[0]?.text ?? "";
+    if (j.error || j.result?.isError || !out)
+      throw new DeploError(
+        "UNAVAILABLE",
+        j.error?.message || out || `Deplo answered ${res.status}`,
+      );
+    return JSON.parse(out) as T;
+  };
+}
+
 // A GraphQL string literal: ids go inline, so one document fits an ID! and a String! argument alike.
 export const lit = (v: string) => JSON.stringify(v);
 

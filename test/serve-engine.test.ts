@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { deploEngine, ENGINE_DDL } from "../src/serve/engine/index.js";
 import type { Gql } from "../src/serve/graphql.js";
 import { DeploError } from "../src/v1/errors.js";
@@ -9,8 +9,25 @@ function fakeDeplo() {
   const calls: string[] = [];
   const apps = new Map<
     string,
-    { id: string; slug: string; serverId: string; status: string; teamId: string }
+    {
+      id: string;
+      slug: string;
+      serverId: string;
+      status: string;
+      teamId: string;
+      latestDeployment?: { id: string; status: string } | null;
+    }
   >();
+  // What Deplo measures and holds, for the watch and usage.read.
+  const live = {
+    history: [] as { ts: number; cpu: number; memUsed: number; netTx: number }[],
+    disk: {} as Record<string, number>,
+    backups: [] as { status: string; sizeBytes: number }[],
+    destinations: [] as { id: string }[],
+    serverStatus: "online",
+    domains: new Map<string, { appId: string; name: string }>(),
+    users: [] as { userId: string; name: string; isInstanceAdmin: boolean; suspended: boolean }[],
+  };
   let n = 0;
   const gql: Gql = async <T>(query: string, v: Record<string, unknown> = {}, teamId?: string) => {
     const op = /\{\s*(\w+)/.exec(query.replace(/^[^{]*/, ""))?.[1] as string;
@@ -28,7 +45,7 @@ function fakeDeplo() {
           name: "a",
           ip: "203.0.113.1",
           host: null,
-          status: "online",
+          status: live.serverStatus,
           cpuCores: 4,
           memoryMb: 8192,
           diskGb: 100,
@@ -50,7 +67,26 @@ function fakeDeplo() {
       startApp: { id: v.id },
       deleteApp: true,
       deleteTeam: true,
+      appMetricsHistory: live.history,
+      serverDiskUsage: {
+        workloads: Object.entries(live.disk).map(([id, bytes]) => ({ id, bytes })),
+      },
+      backupRuns: live.backups,
+      backupDestinations: live.destinations,
+      allUsers: live.users,
+      myTeams: [...new Set([...apps.values()].map((a) => a.teamId))].map((id) => ({ id })),
+      apps: [...apps.values()]
+        .filter((a) => a.teamId === teamId)
+        .map((a) => ({ ...a, name: a.slug, latestDeployment: a.latestDeployment ?? null })),
     };
+    if (op === "removeDomain") out[op] = live.domains.delete(arg("id") as string);
+    if (op === "addDomain") {
+      const id = `dom_${++n}`;
+      live.domains.set(id, { appId: arg("appId") as string, name: v.n as string });
+      out[op] = { id };
+    }
+    if (op === "appLogsSnapshot")
+      throw Object.assign(new DeploError("BAD_INPUT", "no such field"), { schema: true });
     if (op === "createAppFromTemplate") {
       const a = {
         id: `prj_${++n}`,
@@ -84,16 +120,25 @@ function fakeDeplo() {
     if (!(op in out)) throw new DeploError("BAD_INPUT", `fake Deplo has no ${op}`);
     return { [op]: out[op] } as T;
   };
-  const publicGql: Gql = async <T>() =>
-    ({ registerThroughLink: { viewer: { id: `usr_${++n}` } } }) as T;
-  return { gql, publicGql, calls, apps };
+  const publicGql: Gql = async <T>() => {
+    const userId = `usr_${++n}`;
+    live.users.push({ userId, name: "Ann", isInstanceAdmin: false, suspended: false });
+    return { registerThroughLink: { viewer: { id: userId } } } as T;
+  };
+  return { gql, publicGql, calls, apps, live };
 }
 
+// One Postgres for the file, emptied per test: a PGlite each would weigh on the QuickJS tests.
+let shared: ReturnType<typeof pglite> | null = null;
 const db = async () => {
-  const sql = pglite();
-  await sql.query(ENGINE_DDL);
-  return sql;
+  if (!shared) {
+    shared = pglite();
+    await shared.query(ENGINE_DDL);
+  }
+  await shared.query("delete from engine_records");
+  return shared;
 };
+afterAll(() => shared?.pg.close());
 const badge = {
   extension: { slug: "hosting", installationId: "i" },
   userId: null,
@@ -211,7 +256,11 @@ describe("serve engine", () => {
       serverId: "srv_b",
     });
     expect(moved.addresses).toEqual([{ from: "203.0.113.50", to: "203.0.113.60" }]);
-    expect(moved.urls).toEqual([{ appId: app.appId, url: "https://blog.srv_b.deplo.site" }]);
+    // The dedicated address carries a name of its own, moved with it.
+    expect(moved.urls).toEqual([{ appId: app.appId, url: "https://blog.203-0-113-60.deplo.site" }]);
+    expect([...d.live.domains.values()]).toEqual([
+      { appId: app.appId, name: "blog.203-0-113-60.deplo.site" },
+    ]);
 
     const gone = await run<{ state: string }>("services.terminate", {
       teamId: t.teamId,
@@ -253,5 +302,140 @@ describe("serve engine", () => {
     expect((await run<{ state: string }>("services.read", { teamId: t.teamId })).state).toBe(
       "active",
     );
+  });
+
+  // A Deplo with one customer App on srv_a, for the tests of what serve reads from Deplo.
+  async function withApp(mcp?: Parameters<typeof deploEngine>[0]["mcp"]) {
+    const d = fakeDeplo();
+    const e = deploEngine({
+      ...d,
+      ...(mcp && { mcp }),
+      sql: await db(),
+      deploUrl: "https://d",
+      publicUrl: "https://ext.acme.com",
+      brand: "Acme Cloud",
+      ownPermission: async () => null,
+    });
+    const run = <T>(a: string, i: unknown, teamId: string | null = null) =>
+      e.core.run(a, i, { ...badge, teamId }) as Promise<T>;
+    const u = await run<{ userId: string }>("users.provision", {
+      email: "bo@acme.com",
+      name: "Bo",
+    });
+    const t = await run<{ teamId: string }>("teams.provision", {
+      name: "Bo",
+      ownerUserId: u.userId,
+      quota,
+      ceiling: [],
+    });
+    const app = await run<{ appId: string }>("apps.provision_template", {
+      teamId: t.teamId,
+      serverId: "srv_a",
+      template: "wordpress",
+      name: "blog",
+      limits,
+      newEnvironment: false,
+    });
+    return { d, e, run, userId: u.userId, teamId: t.teamId, appId: app.appId };
+  }
+
+  test("usage adds up Deplo's metrics, disk and backups", async () => {
+    const { d, e, run, appId } = await withApp();
+    const at = Date.parse("2026-12-10T10:00:00Z");
+    d.live.history = [0, 5, 10].map((s, k) => ({
+      ts: at + s * 1000,
+      cpu: 50,
+      memUsed: (100 + k * 50) * 1024 * 1024,
+      netTx: 1000 + k * 1000,
+    }));
+    d.live.disk = { [appId]: 4096 };
+    d.live.backups = [
+      { status: "success", sizeBytes: 500 },
+      { status: "failed", sizeBytes: 900 },
+    ];
+    await e.watch();
+    // The same samples again count once.
+    await e.watch();
+    const u = await run("usage.read", { appId, period: "2026-12" });
+    expect(u).toEqual({
+      period: "2026-12",
+      cpuSecondsUsed: 5,
+      memoryPeakMb: 200,
+      diskBytes: 4096,
+      backupBytes: 500,
+      trafficOutBytes: 2000,
+    });
+  });
+
+  test("events come from what changed in Deplo since the last look", async () => {
+    const { d, e, appId, teamId } = await withApp();
+    const app = d.apps.get(appId) as { status: string; latestDeployment?: unknown };
+    app.status = "active";
+    expect(await e.watch()).toEqual([]);
+    app.status = "error";
+    d.live.serverStatus = "offline";
+    const down = await e.watch();
+    expect(down.map((f) => f.event).sort()).toEqual(["app.down", "server.offline"]);
+    expect(down.find((f) => f.event === "app.down")?.payload).toMatchObject({
+      teamId,
+      appId,
+      appName: "blog",
+    });
+    app.status = "active";
+    app.latestDeployment = { id: "dpl_1", status: "ready" };
+    expect((await e.watch()).map((f) => f.event).sort()).toEqual([
+      "app.up",
+      "deployment.succeeded",
+    ]);
+    expect(await e.watch()).toEqual([]);
+  });
+
+  test("logs go through Deplo's MCP when its GraphQL has none", async () => {
+    const asked: unknown[] = [];
+    const { run, appId, teamId } = await withApp(async <T>(tool: string, args: unknown) => {
+      asked.push([tool, args]);
+      return { container: "blog-1", text: "a\nb\n", truncated: false } as T;
+    });
+    expect(await run("logs.read", { appId, lines: 2 }, teamId)).toEqual({
+      container: "blog-1",
+      lines: ["a", "b"],
+      truncated: false,
+    });
+    expect(asked).toEqual([["logs", { kind: "app", id: appId, lines: 2 }]]);
+  });
+
+  test("setup steps say how this Deplo really stands", async () => {
+    const { d, run } = await withApp();
+    const done = async () =>
+      Object.fromEntries(
+        (await run<{ step: string; done: boolean }[]>("setup.read", {})).map((x) => [
+          x.step,
+          x.done,
+        ]),
+      );
+    expect(await done()).toEqual({
+      branding: true,
+      appDomain: false,
+      email: false,
+      backups: false,
+    });
+    d.live.destinations = [{ id: "dst_1" }];
+    expect((await done()).backups).toBe(true);
+  });
+
+  test("a sign-in link is for the customer's own team, and works once", async () => {
+    const { e, run, userId, teamId } = await withApp();
+    await expect(run("users.sso_link", { userId, teamId: "team_other" })).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    const l = await run<{ url: string }>("users.sso_link", { userId, teamId });
+    const token = l.url.split("/sso/")[1] as string;
+    expect(l.url).toStartWith("https://ext.acme.com/sso/");
+    expect(await e.signInByLink(token)).toMatchObject({
+      id: userId,
+      admin: false,
+      teams: [{ id: teamId }],
+    });
+    await expect(e.signInByLink(token)).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });

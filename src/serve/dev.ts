@@ -82,6 +82,9 @@ export async function devOps(dir: string, publicUrl: string) {
       outbox: async () => [],
       activate: () => fail("UNAVAILABLE", "no accounts in dev"),
       sweep: async () => [],
+      watch: async () => [],
+      signInByLink: () => fail("UNAVAILABLE", "no accounts in dev"),
+      sessions: { get: async () => null, put: async () => {}, del: async () => {} },
     },
     { brand: { name: "Deplo", logoUrl: null }, publicUrl },
   );

@@ -147,7 +147,9 @@ defineUI({
 - **The core's own rules on them:** `users.update`, `users.export`, `users.*_link` and
   `teams.rename` refuse a staff account and a user or team the extension never provisioned.
   `services.move` swaps each address for one of its kind on the new server and answers `CONFLICT`
-  up front when that server has no room or too few free addresses. `setup.read` lists the panel's
+  up front when that server has no room or too few free addresses. `ip.assign` and `services.move`
+  give each App's new `url`: a dedicated address answers on a name of its own, since a generated
+  domain names the server's address. `setup.read` lists the panel's
   own first-run steps (`branding`, `appDomain`, `email`, `backups`), each with the page that
   settles it and, when one is stuck, the `problem`.
 - Every other action of the catalog is callable with `deplo.call(name, input)`.
@@ -216,7 +218,18 @@ The Extension Host and its Shell beside a Deplo that does not have them yet: pag
 | `PORT`, `HOST` | Where it listens: `4300` on every address by default |
 
 People sign in with their Deplo email and password (two-factor accounts with an API token); the
-password goes to Deplo once and is never kept.
+password goes to Deplo once and is never kept. Sessions live in Postgres, so a restart keeps them,
+and `users.sso_link` opens this Shell, once, within a minute.
+
+Once a minute it also reads Deplo for what Deplo does not send yet:
+
+- **Events:** `app.down`, `app.up`, `deployment.succeeded|failed`, `server.offline|online`, from what
+  changed since the last look. The others (backups, certificates, security) wait for Deplo.
+- **Usage:** CPU time, memory peak and traffic from each App's metrics; disk and backups are read
+  live when `usage.read` asks.
+- **Logs:** an older Deplo without `appLogsSnapshot` answers `logs.read` through its MCP server.
+- **Dedicated addresses** must be on the server itself (the provider routes them there);
+  `ip.assign` then gives the App a `deplo.site` name that resolves to the address.
 
 ## Examples
 

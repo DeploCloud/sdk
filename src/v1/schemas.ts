@@ -212,7 +212,7 @@ export const ACTION_SCHEMAS = {
   },
   "ip.assign": {
     input: z.strictObject({ target, kind, serverId: id }),
-    output: z.object({ address: z.string() }),
+    output: z.object({ address: z.string(), url: z.string().nullable() }),
   },
   "ip.release": {
     input: z.strictObject({ address: z.string() }),

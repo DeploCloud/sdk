@@ -13,7 +13,7 @@ import { DeploError } from "../v1/errors.js";
 import type { EventName } from "../v1/events.js";
 import type { SlotName } from "../v1/slots.js";
 import { deploEngine, ENGINE_DDL } from "./engine/index.js";
-import { deploGraphql } from "./graphql.js";
+import { deploGraphql, deploMcp } from "./graphql.js";
 
 export interface ServeConfig {
   deploUrl: string;
@@ -80,6 +80,7 @@ export async function hostOps(c: ServeConfig, sql: Sql) {
   const engine = deploEngine({
     gql,
     publicGql: deploGraphql(c.deploUrl, ""),
+    mcp: deploMcp(c.deploUrl, c.deploToken),
     sql,
     deploUrl: c.deploUrl,
     publicUrl: c.publicUrl,
@@ -117,7 +118,15 @@ export interface Engine {
   core: Core;
   outbox(): Promise<unknown[]>;
   activate(token: string, password: string): Promise<void>;
+  signInByLink(token: string): Promise<unknown>;
+  sessions: {
+    get(sid: string): Promise<unknown>;
+    put(sid: string, s: { exp: number }): Promise<void>;
+    del(sid: string): Promise<void>;
+  };
   sweep(): Promise<string[]>;
+  // Events read from Deplo since the last tick, for the host to deliver.
+  watch(): Promise<{ event: EventName; payload: unknown }[]>;
 }
 
 // Every host-side operation the front asks for, as plain JSON in and out: the IPC surface.
@@ -182,9 +191,18 @@ export function opsFor(host: Host, engine: Engine, c: Pick<ServeConfig, "brand" 
     emit: (event: EventName, payload: unknown) => host.emit(event, payload),
     outbox: () => engine.outbox(),
     activate: (token: string, password: string) => engine.activate(token, password),
+    signInByLink: (token: string) => engine.signInByLink(token),
+    sessionGet: (sid: string) => engine.sessions.get(sid),
+    sessionPut: (sid: string, s: { exp: number }) => engine.sessions.put(sid, s),
+    sessionDel: (sid: string) => engine.sessions.del(sid),
     async tick() {
       const t = await host.tick();
-      return { ...t, deleted: await engine.sweep() };
+      const events: string[] = [];
+      for (const e of await engine.watch().catch(() => [])) {
+        const r = await host.emit(e.event, e.payload).catch(() => null);
+        events.push(`${e.event}${r ? `:${r.delivered.length}` : ":failed"}`);
+      }
+      return { ...t, deleted: await engine.sweep(), events };
     },
   };
 }

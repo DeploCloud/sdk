@@ -61,7 +61,7 @@ export async function runServe(script: string): Promise<string> {
   const tick = () =>
     child.ops.tick().then(
       (t) =>
-        (t.fired.length || t.failed.length || t.deleted.length) &&
+        (t.fired.length || t.failed.length || t.deleted.length || t.events.length) &&
         console.log("tick", JSON.stringify(t)),
       (e: Error) => console.error("tick failed:", e.message),
     );

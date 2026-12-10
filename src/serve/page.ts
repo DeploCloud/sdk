@@ -49,6 +49,15 @@ ${msg ? `<p class="bad">${esc(msg)}</p>` : ""}`
 }
 </div></body></html>`;
 
+// A sign-in link that did not work: why, and where to sign in instead.
+export const LINK_HTML = (b: Brand, msg: string) => `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>${esc(b.name)}</title><style>${STYLE}</style></head>
+<body><div class="login card">
+<h1>This link does not work</h1>
+<p class="mut">${esc(msg.charAt(0).toUpperCase() + msg.slice(1))}. <a href="/">Sign in</a></p>
+</div></body></html>`;
+
 // The Shell: it owns the page's context token and answers the frame over a MessagePort.
 export const SHELL_JS = `
 const $ = (h) => { const t = document.createElement("template"); t.innerHTML = h.trim(); return t.content.firstElementChild; };
@@ -93,6 +102,8 @@ async function login() {
 async function start() {
   me = await api("/session").catch(() => null);
   if (!me) return login();
+  const asked = new URLSearchParams(location.search).get("team");
+  if (asked) { localStorage.setItem("team", asked); history.replaceState(null, "", "/" + location.hash); }
   team = localStorage.getItem("team") || me.teams[0]?.id || null;
   if (!me.teams.some((t) => t.id === team)) team = me.teams[0]?.id || null;
   nav = await api("/shell/nav" + (team ? "?team=" + team : ""));
