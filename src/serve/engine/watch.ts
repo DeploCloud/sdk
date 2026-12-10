@@ -161,10 +161,14 @@ export function watch(s: EngineState) {
         u.memoryPeakMb += t?.memoryPeakMb ?? 0;
         u.trafficOutBytes += t?.trafficOutBytes ?? 0;
         if (!disk.has(a.serverId)) {
-          const w = await gql<{ serverDiskUsage: { workloads: { id: string; bytes: number }[] } }>(
-            `{ serverDiskUsage(serverId: ${lit(a.serverId)}) { workloads { id bytes } } }`,
-          ).catch(() => ({ serverDiskUsage: { workloads: [] } }));
-          disk.set(a.serverId, new Map(w.serverDiskUsage.workloads.map((x) => [x.id, x.bytes])));
+          // Null until Deplo first measures the server.
+          const w = await gql<{
+            serverDiskUsage: { workloads: { id: string; bytes: number }[] } | null;
+          }>(`{ serverDiskUsage(serverId: ${lit(a.serverId)}) { workloads { id bytes } } }`).catch(
+            () => ({ serverDiskUsage: null }),
+          );
+          const list = w.serverDiskUsage?.workloads ?? [];
+          disk.set(a.serverId, new Map(list.map((x) => [x.id, x.bytes])));
         }
         u.diskBytes += disk.get(a.serverId)?.get(a.appId) ?? 0;
         const b = await gql<{ backupRuns: { status: string; sizeBytes: number | null }[] }>(

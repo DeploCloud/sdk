@@ -21,7 +21,7 @@ function fakeDeplo() {
   // What Deplo measures and holds, for the watch and usage.read.
   const live = {
     history: [] as { ts: number; cpu: number; memUsed: number; netTx: number }[],
-    disk: {} as Record<string, number>,
+    disk: {} as Record<string, number> | null,
     backups: [] as { status: string; sizeBytes: number }[],
     destinations: [] as { id: string }[],
     serverStatus: "online",
@@ -75,7 +75,7 @@ function fakeDeplo() {
       deleteApp: true,
       deleteTeam: true,
       appMetricsHistory: live.history,
-      serverDiskUsage: {
+      serverDiskUsage: live.disk && {
         workloads: Object.entries(live.disk).map(([id, bytes]) => ({ id, bytes })),
       },
       backupRuns: live.backups,
@@ -421,6 +421,9 @@ describe("serve engine", () => {
       backupBytes: 500,
       trafficOutBytes: 2000,
     });
+    // A server Deplo has not measured yet holds no disk, rather than failing the read.
+    d.live.disk = null;
+    expect(await run("usage.read", { appId, period: "2026-12" })).toMatchObject({ diskBytes: 0 });
   });
 
   test("events come from what changed in Deplo since the last look", async () => {
