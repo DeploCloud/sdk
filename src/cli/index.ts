@@ -5,6 +5,7 @@ import { parseArgs } from "node:util";
 import { SLUG } from "../manifest/schema.js";
 import { buildProject, buildToDisk } from "../package/build.js";
 import { checkPackage } from "../package/check.js";
+import { generateSigningKey, signDepx } from "../package/sign.js";
 import { projectFiles } from "./templates.js";
 import { VERSION } from "./version.js";
 
@@ -14,6 +15,9 @@ Usage:
   deplo-ext init <slug> [--no-ui] [--no-worker]   create a new extension in ./<slug>
   deplo-ext check [file.depx]                     run Deplo's install checks (signature excluded)
   deplo-ext build                                 build <slug>-<version>.depx
+  deplo-ext keygen <name>                         write <name>.key (private) and print the public key
+  deplo-ext sign <file.depx> <name>.key           sign a package offline, in place
+  deplo-ext serve                                 run extensions beside a Deplo (Bun, see README)
 
 Options:
   -h, --help       show this help
@@ -64,11 +68,30 @@ async function main(argv: string[]): Promise<string> {
     const r = await buildToDisk(process.cwd());
     return `Built ${r.path} (${r.zip.length} bytes, ${r.files.size} files)`;
   }
+  if (cmd === "keygen") {
+    if (!arg) throw new Error("keygen needs a name");
+    const k = generateSigningKey();
+    writeFileSync(`${arg}.key`, k.privateKey, { mode: 0o600, flag: "wx" });
+    return `Wrote ${arg}.key (keep it offline). Public key:\n${k.publicKey}`;
+  }
+  if (cmd === "sign") {
+    const key = positionals[2];
+    if (!arg || !key) throw new Error("sign needs a .depx and a .key");
+    const signed = signDepx(new Uint8Array(readFileSync(arg)), readFileSync(key, "utf8"));
+    writeFileSync(arg, signed);
+    return `Signed ${arg}: ${checkPackage(signed).signed ? "signature present" : "no signature"}`;
+  }
+  if (cmd === "serve")
+    return (await import("../serve/index.js")).runServe(process.argv[1] as string);
+  if (cmd === "__host") {
+    await (await import("../serve/index.js")).runHostChild();
+    return "";
+  }
   throw new Error(`unknown command "${cmd}"\n\n${HELP}`);
 }
 
 main(process.argv.slice(2)).then(
-  (out) => console.log(out),
+  (out) => out && console.log(out),
   (e: Error) => {
     console.error(`deplo-ext: ${e.message}`);
     process.exitCode = 1;
