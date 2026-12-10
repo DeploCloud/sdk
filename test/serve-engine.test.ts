@@ -71,7 +71,9 @@ function fakeDeplo() {
     }
     if (op === "app") {
       const a = [...apps.values()].find((x) => x.slug === v.s);
-      out[op] = a ? { ...a, latestDeployment: { status: "ready" } } : null;
+      // A generated domain names the server the App runs on.
+      const productionUrl = a && `https://${a.slug}.${a.serverId}.deplo.site`;
+      out[op] = a ? { ...a, productionUrl, latestDeployment: { status: "ready" } } : null;
     }
     if (op === "moveAppToServer") {
       const a = apps.get(arg("id") as string);
@@ -201,11 +203,15 @@ describe("serve engine", () => {
     expect(await run("placement.pick", { ...small, dedicatedIps: 1 })).toEqual({
       serverId: "srv_b",
     });
-    const moved = await run<{ addresses: { from: string; to: string }[] }>("services.move", {
+    const moved = await run<{
+      addresses: { from: string; to: string }[];
+      urls: { appId: string; url: string | null }[];
+    }>("services.move", {
       teamId: t.teamId,
       serverId: "srv_b",
     });
     expect(moved.addresses).toEqual([{ from: "203.0.113.50", to: "203.0.113.60" }]);
+    expect(moved.urls).toEqual([{ appId: app.appId, url: "https://blog.srv_b.deplo.site" }]);
 
     const gone = await run<{ state: string }>("services.terminate", {
       teamId: t.teamId,

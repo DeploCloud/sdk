@@ -200,6 +200,7 @@ export const ACTION_SCHEMAS = {
     output: z.object({
       jobId: id,
       addresses: z.array(z.object({ from: z.string(), to: z.string() })),
+      urls: z.array(z.object({ appId: id, url: z.string().nullable() })),
     }),
   },
   "placement.pick": {

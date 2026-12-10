@@ -224,9 +224,14 @@ export interface TypedActions {
   "services.cancel_termination": { input: ServiceTarget; output: { state: ServiceState } };
   // Apps and databases go to serverId, each address swapped for one of its kind there.
   // CONFLICT, with the reason, when serverId has no room or too few free addresses.
+  // urls: each App's address once moved, since a generated domain names its server.
   "services.move": {
     input: ServiceTarget & { serverId: string };
-    output: { jobId: string; addresses: { from: string; to: string }[] };
+    output: {
+      jobId: string;
+      addresses: { from: string; to: string }[];
+      urls: { appId: string; url: string | null }[];
+    };
   };
   // CONFLICT, with the reason, when no server has room, or that many free dedicated addresses.
   "placement.pick": {

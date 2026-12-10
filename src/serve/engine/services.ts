@@ -260,6 +260,7 @@ export function services(s: EngineState, ip: Addresses) {
       if (target.sold.memoryMb + moving.memoryMb > target.real.memoryMb)
         no("CONFLICT", `${target.name} has no room for this service`);
       const addresses: { from: string; to: string }[] = [];
+      const urls: { appId: string; url: string | null }[] = [];
       const all = await pool();
       const dedicated = apps.filter((a) =>
         all.some((x) => x.assignedTo?.appId === a.appId && x.pool === "dedicated"),
@@ -283,6 +284,10 @@ export function services(s: EngineState, ip: Addresses) {
           a.teamId,
         );
         await rec.put("app", a.appId, { ...a, serverId: i.serverId });
+        urls.push({
+          appId: a.appId,
+          url: (await appBySlug(a.teamId, a.slug))?.productionUrl ?? null,
+        });
         const to = await assign({ appId: a.appId }, held ? "dedicated" : "shared", i.serverId);
         if (from && from !== to) addresses.push({ from, to });
       }
@@ -295,6 +300,7 @@ export function services(s: EngineState, ip: Addresses) {
           i.serverId,
         ),
         addresses,
+        urls,
       };
     },
     async "placement.pick"(r: {
