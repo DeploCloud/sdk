@@ -27,7 +27,9 @@ function fakeDeplo() {
     serverStatus: "online",
     domains: new Map<string, { appId: string; name: string }>(),
     users: [] as { userId: string; name: string; isInstanceAdmin: boolean; suspended: boolean }[],
+    members: new Map<string, Set<string>>(),
   };
+  const holding = () => [...live.members.keys()].find((t) => t.endsWith("accounts"));
   let n = 0;
   const gql: Gql = async <T>(query: string, v: Record<string, unknown> = {}, teamId?: string) => {
     const op = /\{\s*(\w+)/.exec(query.replace(/^[^{]*/, ""))?.[1] as string;
@@ -35,10 +37,14 @@ function fakeDeplo() {
     const arg = (n: string) => new RegExp(`${n}: "([^"]*)"`).exec(query)?.[1];
     const i = v.i as Record<string, unknown>;
     const out: Record<string, unknown> = {
-      createTeam: { id: `team_${++n}` },
+      createTeam: { id: `team_${++n}${String(v.n).endsWith(" accounts") ? "accounts" : ""}` },
       mintRegistrationLink: `https://deplo.acme.com/register/tok${n}`,
       addExistingMember: { userId: "u" },
-      removeMember: true,
+      members: [...(live.members.get(teamId as string) ?? [])].map((userId) => ({
+        userId,
+        rank: "member",
+        capabilities: [],
+      })),
       servers: [
         {
           id: "srv_a",
@@ -79,6 +85,15 @@ function fakeDeplo() {
         .filter((a) => a.teamId === teamId)
         .map((a) => ({ ...a, name: a.slug, latestDeployment: a.latestDeployment ?? null })),
     };
+    if (op === "createTeam") live.members.set((out[op] as { id: string }).id, new Set());
+    if (op === "addExistingMember")
+      live.members.get((i.teamId ?? teamId) as string)?.add(i.userId as string);
+    if (op === "removeMember") {
+      const team = live.members.get((arg("teamId") ?? teamId) as string);
+      if (!team?.delete(arg("userId") as string))
+        throw new DeploError("NOT_FOUND", "Member not found");
+      out[op] = true;
+    }
     if (op === "removeDomain") out[op] = live.domains.delete(arg("id") as string);
     if (op === "addDomain") {
       const id = `dom_${++n}`;
@@ -123,6 +138,7 @@ function fakeDeplo() {
   const publicGql: Gql = async <T>() => {
     const userId = `usr_${++n}`;
     live.users.push({ userId, name: "Ann", isInstanceAdmin: false, suspended: false });
+    live.members.get(holding() as string)?.add(userId);
     return { registerThroughLink: { viewer: { id: userId } } } as T;
   };
   return { gql, publicGql, calls, apps, live };
@@ -338,6 +354,18 @@ describe("serve engine", () => {
     });
     return { d, e, run, userId: u.userId, teamId: t.teamId, appId: app.appId };
   }
+
+  test("a customer's second team leaves the holding team alone", async () => {
+    const { d, run, userId } = await withApp();
+    const t = await run<{ teamId: string }>("teams.provision", {
+      name: "Bo again",
+      ownerUserId: userId,
+      quota,
+      ceiling: [],
+    });
+    expect(t.teamId).toStartWith("team_");
+    expect(d.calls.filter((c) => c === "removeMember")).toHaveLength(1);
+  });
 
   test("usage adds up Deplo's metrics, disk and backups", async () => {
     const { d, e, run, appId } = await withApp();

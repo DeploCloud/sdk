@@ -16,7 +16,7 @@ import type { EngineState } from "./state.js";
 
 // The customer's account and team, and how they first get in: the activation link and the outbox.
 export function accounts(s: EngineState) {
-  const { o, gql, either, rec, holdingTeam, team, user } = s;
+  const { o, gql, either, rec, holdingTeam, members, team, user } = s;
 
   const actions = {
     async "users.provision"(i: { email: string; name: string; locale?: string }) {
@@ -142,15 +142,17 @@ export function accounts(s: EngineState) {
         ],
         teamId,
       );
+      // A second team, or a user who already left the holding team, has nothing to remove there.
       const holding = await holdingTeam();
-      await either(
-        "removeMember",
-        [
-          [`mutation { removeMember(teamId: ${lit(holding)}, userId: ${lit(i.ownerUserId)}) }`],
-          [`mutation { removeMember(userId: ${lit(i.ownerUserId)}) }`],
-        ],
-        holding,
-      );
+      if ((await members(holding)).some((m) => m.userId === i.ownerUserId))
+        await either(
+          "removeMember",
+          [
+            [`mutation { removeMember(teamId: ${lit(holding)}, userId: ${lit(i.ownerUserId)}) }`],
+            [`mutation { removeMember(userId: ${lit(i.ownerUserId)}) }`],
+          ],
+          holding,
+        );
       return { teamId };
     },
     async "teams.rename"(i: { teamId: string; name: string; from?: string }) {

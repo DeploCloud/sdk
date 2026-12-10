@@ -22,7 +22,7 @@ const INSTANCE = new Set<string>(DEPLO_INSTANCE_PERMISSIONS);
 
 export function deploEngine(o: EngineOptions) {
   const s = engineState(o);
-  const { gql, either, rec, users, appsOf } = s;
+  const { gql, rec, users, appsOf } = s;
   const ip = addresses(s);
   const svc = services(s, ip);
   const acc = accounts(s);
@@ -128,18 +128,7 @@ export function deploEngine(o: EngineOptions) {
       const own = await o.ownPermission(permission);
       if (own?.reach === "instance" || INSTANCE.has(permission)) return u.isInstanceAdmin;
       if (!teamId) return false;
-      const m = (
-        await either<{
-          members: { userId: string; rank: string; capabilities: string[] | null }[];
-        }>(
-          "members",
-          [
-            ["{ members(limit: 500) { userId rank capabilities } }"],
-            ["{ members { userId rank: role capabilities } }"],
-          ],
-          teamId,
-        ).catch(() => ({ members: [] }))
-      ).members.find((x) => x.userId === userId);
+      const m = (await s.members(teamId).catch(() => [])).find((x) => x.userId === userId);
       if (!m) return false;
       if (own) return !!own.defaults[m.rank];
       return m.rank === "owner" || (m.capabilities ?? []).includes(permission);

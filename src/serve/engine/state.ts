@@ -67,6 +67,19 @@ export function engineState(o: EngineOptions) {
       )
     ).app;
 
+  type Member = { userId: string; rank: string; capabilities: string[] | null };
+  const members = async (teamId: string) =>
+    (
+      await either<{ members: Member[] }>(
+        "members",
+        [
+          ["{ members(limit: 500) { userId rank capabilities } }"],
+          ["{ members { userId rank: role capabilities } }"],
+        ],
+        teamId,
+      )
+    ).members;
+
   async function holdingTeam(): Promise<string> {
     const had = await rec.get<string>("config", "holding_team");
     if (had) return had;
@@ -127,6 +140,7 @@ export function engineState(o: EngineOptions) {
     servers,
     appsOf,
     appBySlug,
+    members,
     holdingTeam,
     team,
     user,
