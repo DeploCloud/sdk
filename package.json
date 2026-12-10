@@ -15,23 +15,23 @@
   "exports": {
     ".": {
       "types": "./dist/worker/index.d.ts",
-      "import": "./dist/worker/index.js"
+      "default": "./dist/worker/index.js"
     },
     "./ui": {
       "types": "./dist/ui/index.d.ts",
-      "import": "./dist/ui/index.js"
+      "default": "./dist/ui/index.js"
     },
     "./manifest": {
       "types": "./dist/manifest/index.d.ts",
-      "import": "./dist/manifest/index.js"
+      "default": "./dist/manifest/index.js"
     },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
-      "import": "./dist/testing/index.js"
+      "default": "./dist/testing/index.js"
     },
     "./host": {
       "types": "./dist/host/index.d.ts",
-      "import": "./dist/host/index.js"
+      "default": "./dist/host/index.js"
     }
   },
   "files": [
