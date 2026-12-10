@@ -125,34 +125,41 @@ export function accounts(s: EngineState) {
         { n: i.name },
       );
       const teamId = t.createTeam.id;
-      await rec.put("team", teamId, {
-        teamId,
-        name: i.name,
-        owner: i.ownerUserId,
-        quota: i.quota,
-        ceiling: i.ceiling,
-      } satisfies TeamRec);
-      const add = "mutation($i: AddMemberInput!) { addExistingMember(input: $i) { userId } }";
-      const member = { userId: i.ownerUserId, capabilities: i.ceiling };
-      await either(
-        "addExistingMember",
-        [
-          [add, { i: { ...member, teamId, rank: "member" } }],
-          [add, { i: { ...member, role: "member" } }],
-        ],
-        teamId,
-      );
-      // A second team, or a user who already left the holding team, has nothing to remove there.
-      const holding = await holdingTeam();
-      if ((await members(holding)).some((m) => m.userId === i.ownerUserId))
+      // A failed step takes the new team with it: the caller never learns its id.
+      try {
+        await rec.put("team", teamId, {
+          teamId,
+          name: i.name,
+          owner: i.ownerUserId,
+          quota: i.quota,
+          ceiling: i.ceiling,
+        } satisfies TeamRec);
+        const add = "mutation($i: AddMemberInput!) { addExistingMember(input: $i) { userId } }";
+        const member = { userId: i.ownerUserId, capabilities: i.ceiling };
         await either(
-          "removeMember",
+          "addExistingMember",
           [
-            [`mutation { removeMember(teamId: ${lit(holding)}, userId: ${lit(i.ownerUserId)}) }`],
-            [`mutation { removeMember(userId: ${lit(i.ownerUserId)}) }`],
+            [add, { i: { ...member, teamId, rank: "member" } }],
+            [add, { i: { ...member, role: "member" } }],
           ],
-          holding,
+          teamId,
         );
+        // A second team, or a user who already left the holding team, has nothing to remove there.
+        const holding = await holdingTeam();
+        if ((await members(holding)).some((m) => m.userId === i.ownerUserId))
+          await either(
+            "removeMember",
+            [
+              [`mutation { removeMember(teamId: ${lit(holding)}, userId: ${lit(i.ownerUserId)}) }`],
+              [`mutation { removeMember(userId: ${lit(i.ownerUserId)}) }`],
+            ],
+            holding,
+          );
+      } catch (e) {
+        await gql(`mutation { deleteTeam(teamId: ${lit(teamId)}) }`, {}, teamId).catch(() => {});
+        await rec.del("team", teamId);
+        throw e;
+      }
       return { teamId };
     },
     async "teams.rename"(i: { teamId: string; name: string; from?: string }) {

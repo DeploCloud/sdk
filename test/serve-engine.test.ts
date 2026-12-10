@@ -28,6 +28,7 @@ function fakeDeplo() {
     domains: new Map<string, { appId: string; name: string }>(),
     users: [] as { userId: string; name: string; isInstanceAdmin: boolean; suspended: boolean }[],
     members: new Map<string, Set<string>>(),
+    refuseMembers: false,
   };
   const holding = () => [...live.members.keys()].find((t) => t.endsWith("accounts"));
   let n = 0;
@@ -86,6 +87,9 @@ function fakeDeplo() {
         .map((a) => ({ ...a, name: a.slug, latestDeployment: a.latestDeployment ?? null })),
     };
     if (op === "createTeam") live.members.set((out[op] as { id: string }).id, new Set());
+    if (op === "addExistingMember" && live.refuseMembers)
+      throw new DeploError("FORBIDDEN", "no more members");
+    if (op === "deleteTeam") live.members.delete(arg("teamId") as string);
     if (op === "addExistingMember")
       live.members.get((i.teamId ?? teamId) as string)?.add(i.userId as string);
     if (op === "removeMember") {
@@ -365,6 +369,16 @@ describe("serve engine", () => {
     });
     expect(t.teamId).toStartWith("team_");
     expect(d.calls.filter((c) => c === "removeMember")).toHaveLength(1);
+  });
+
+  test("a team that cannot take its owner is not left behind", async () => {
+    const { d, run, userId } = await withApp();
+    const before = [...d.live.members.keys()];
+    d.live.refuseMembers = true;
+    await expect(
+      run("teams.provision", { name: "Bo 3", ownerUserId: userId, quota, ceiling: [] }),
+    ).rejects.toThrow("no more members");
+    expect([...d.live.members.keys()]).toEqual(before);
   });
 
   test("usage adds up Deplo's metrics, disk and backups", async () => {
