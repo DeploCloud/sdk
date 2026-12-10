@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   assertSafeOutbound,
   closedBreaker,
+  cmpSemver,
   createHost,
   describeGrants,
   dueMinutes,
@@ -354,4 +355,10 @@ describe("the Extension Host", () => {
     ]);
     expect(await landing(host, "u")).toBe("/extensions/staffy/clients");
   });
+});
+
+test("a canary of the minimum version installs a package asking for X-0", () => {
+  expect(cmpSemver("0.9.0-canary.7", "0.9.0-0")).toBeGreaterThan(0);
+  expect(cmpSemver("0.9.0-canary.7", "0.9.0")).toBeLessThan(0);
+  expect(cmpSemver("0.8.9", "0.9.0-0")).toBeLessThan(0);
 });

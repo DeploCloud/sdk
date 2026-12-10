@@ -6,7 +6,7 @@
   "version": "0.1.0",
   "author": { "name": "DeploCloud", "url": "https://deplo.build" },
   "license": "MIT",
-  "compat": { "apiVersion": "v1", "deploMin": "0.9.0", "deploMax": null },
+  "compat": { "apiVersion": "v1", "deploMin": "0.9.0-0", "deploMax": null },
   "permissions": [
     "apps.list",
     "apps.restart",

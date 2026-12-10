@@ -11,7 +11,7 @@
   "license": "MIT",
   "compat": {
     "apiVersion": "v1",
-    "deploMin": "0.9.0",
+    "deploMin": "0.9.0-0",
     "deploMax": null
   },
   "permissions": [

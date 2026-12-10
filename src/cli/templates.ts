@@ -18,7 +18,7 @@ function manifest(o: InitOptions): string {
     version: "0.1.0",
     author: { name: "Your name" },
     license: "MIT",
-    compat: { apiVersion: "v1", deploMin: "0.9.0", deploMax: null },
+    compat: { apiVersion: "v1", deploMin: "0.9.0-0", deploMax: null },
     permissions: ["apps.list", ...(o.worker ? ["cron"] : [])],
   };
   if (o.worker && o.ui) m.actions = { "apps.down": "view" };
