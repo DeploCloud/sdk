@@ -192,7 +192,15 @@ describe("serve engine", () => {
       run("services.move", { teamId: t.teamId, serverId: "srv_b" }),
     ).rejects.toMatchObject({ code: "CONFLICT" });
     expect(d.calls).not.toContain("moveAppToServer");
+    // Placement looks for free dedicated addresses too, not only room.
+    const small = { cpuMillis: 100, memoryMb: 64, diskGb: 1 };
+    await expect(run("placement.pick", { ...small, dedicatedIps: 1 })).rejects.toMatchObject({
+      code: "CONFLICT",
+    });
     await run("ip.pool.write", { address: "203.0.113.60", pool: "dedicated" });
+    expect(await run("placement.pick", { ...small, dedicatedIps: 1 })).toEqual({
+      serverId: "srv_b",
+    });
     const moved = await run<{ addresses: { from: string; to: string }[] }>("services.move", {
       teamId: t.teamId,
       serverId: "srv_b",

@@ -297,16 +297,34 @@ export function services(s: EngineState, ip: Addresses) {
         addresses,
       };
     },
-    async "placement.pick"(r: { cpuMillis: number; memoryMb: number; diskGb: number }) {
+    async "placement.pick"(r: {
+      cpuMillis: number;
+      memoryMb: number;
+      diskGb: number;
+      dedicatedIps?: number;
+    }) {
+      const all = await pool();
+      const free = (id: string) =>
+        all.filter((x) => x.serverId === id && x.pool === "dedicated" && !x.assignedTo).length;
       const room = (await capacity())
         .filter(
           (s) =>
             s.online &&
             s.real.memoryMb - s.sold.memoryMb >= r.memoryMb &&
-            s.real.diskGb - s.sold.diskGb >= r.diskGb,
+            s.real.diskGb - s.sold.diskGb >= r.diskGb &&
+            free(s.id) >= (r.dedicatedIps ?? 0),
         )
         .sort((a, b) => b.real.memoryMb - b.sold.memoryMb - (a.real.memoryMb - a.sold.memoryMb));
-      return { serverId: room[0]?.id ?? no("CONFLICT", "no server has room for this") };
+      return {
+        serverId:
+          room[0]?.id ??
+          no(
+            "CONFLICT",
+            r.dedicatedIps
+              ? `no server has room and ${r.dedicatedIps} free dedicated addresses`
+              : "no server has room for this",
+          ),
+      };
     },
     "servers.capacity.read": () => capacity(),
     async "usage.read"(i: ServiceTarget & { period: string }) {

@@ -228,8 +228,11 @@ export interface TypedActions {
     input: ServiceTarget & { serverId: string };
     output: { jobId: string; addresses: { from: string; to: string }[] };
   };
-  // CONFLICT, with the reason, when no server has room.
-  "placement.pick": { input: Resources; output: { serverId: string } };
+  // CONFLICT, with the reason, when no server has room, or that many free dedicated addresses.
+  "placement.pick": {
+    input: Resources & { dedicatedIps?: number };
+    output: { serverId: string };
+  };
   // An App holds one address: a new one replaces it, and a dedicated one it held returns to the pool.
   "ip.assign": {
     input: { target: ServiceTarget; kind: IpKind; serverId: string };

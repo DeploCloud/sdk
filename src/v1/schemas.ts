@@ -202,7 +202,13 @@ export const ACTION_SCHEMAS = {
       addresses: z.array(z.object({ from: z.string(), to: z.string() })),
     }),
   },
-  "placement.pick": { input: z.strictObject(resources), output: z.object({ serverId: id }) },
+  "placement.pick": {
+    input: z.strictObject({
+      ...resources,
+      dedicatedIps: z.number().int().min(0).max(64).optional(),
+    }),
+    output: z.object({ serverId: id }),
+  },
   "ip.assign": {
     input: z.strictObject({ target, kind, serverId: id }),
     output: z.object({ address: z.string() }),
