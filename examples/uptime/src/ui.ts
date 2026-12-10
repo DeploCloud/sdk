@@ -141,8 +141,8 @@ async function render(root: HTMLElement, ctx: UIContext) {
       )
     : el("p", { className: "muted", textContent: "Nothing happened yet." });
 
+  // The Shell already titles the page.
   root.replaceChildren(
-    el("h1", { textContent: "Uptime" }),
     el("p", {
       className: "muted",
       textContent:
