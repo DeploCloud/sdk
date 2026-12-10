@@ -7,6 +7,7 @@ declare const std: {
   in: { getline(): string | null };
   out: { puts(s: string): void; flush(): void };
   err: { puts(s: string): void; flush(): void };
+  exit(code: number): never;
 };
 
 type Wire =
@@ -44,6 +45,15 @@ export function serve(worker: WorkerDefinition): void {
       try {
         send({ t: "done", ok: true, value: await dispatch(worker, call) });
       } catch (e) {
+        // Out of memory throws InternalError, or null when even that could not be built: start clean.
+        if (
+          e === null ||
+          (e instanceof Error && e.name === "InternalError" && /out of memory/.test(e.message))
+        ) {
+          std.err.puts("out of memory\n");
+          std.err.flush();
+          std.exit(1);
+        }
         const x = (e ?? {}) as { code?: unknown; message?: unknown };
         send({
           t: "done",
