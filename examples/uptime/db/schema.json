@@ -1,0 +1,42 @@
+{
+  "tables": {
+    "checks": {
+      "columns": {
+        "id": { "type": "text", "primaryKey": true },
+        "team_id": { "type": "text" },
+        "app_id": { "type": "text" },
+        "app_name": { "type": "text" },
+        "url": { "type": "text" },
+        "status": { "type": "text", "default": "pending" },
+        "fails": { "type": "integer", "default": 0 },
+        "last_ms": { "type": "integer", "nullable": true },
+        "last_code": { "type": "integer", "nullable": true },
+        "last_at": { "type": "timestamp", "nullable": true },
+        "created_by": { "type": "text" },
+        "created_at": { "type": "timestamp" }
+      },
+      "indexes": [{ "columns": ["team_id", "app_id"], "unique": true }]
+    },
+    "results": {
+      "columns": {
+        "id": { "type": "text", "primaryKey": true },
+        "check_id": { "type": "text" },
+        "ok": { "type": "boolean" },
+        "ms": { "type": "integer" },
+        "at": { "type": "timestamp" }
+      },
+      "indexes": [{ "columns": ["check_id", "at"] }]
+    },
+    "incidents": {
+      "columns": {
+        "id": { "type": "text", "primaryKey": true },
+        "team_id": { "type": "text" },
+        "app_id": { "type": "text" },
+        "source": { "type": "text" },
+        "detail": { "type": "text" },
+        "at": { "type": "timestamp" }
+      },
+      "indexes": [{ "columns": ["team_id", "at"] }]
+    }
+  }
+}

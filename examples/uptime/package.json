@@ -1,0 +1,14 @@
+{
+  "name": "deplo-uptime-extension",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "deplo-ext check",
+    "build": "deplo-ext build",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@deplocloud/sdk": "^0.3.0",
+    "typescript": "^7.0.2"
+  }
+}

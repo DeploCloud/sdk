@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "slug": "uptime",
+  "name": "Uptime",
+  "description": "Checks that your apps answer, shows it beside each app and tells you when one stops.",
+  "version": "0.1.0",
+  "author": { "name": "DeploCloud", "url": "https://deplo.build" },
+  "license": "MIT",
+  "compat": { "apiVersion": "v1", "deploMin": "0.9.0", "deploMax": null },
+  "permissions": [
+    "apps.list",
+    "apps.restart",
+    "storage.read",
+    "storage.write",
+    "cron",
+    "net.fetch.approved: checks",
+    "net.fetch.configurable: alertWebhook",
+    "events.subscribe: app.down",
+    "events.subscribe: app.up",
+    "ui.slot: app.sidebar",
+    "ui.slot: app.actions"
+  ],
+  "user_permissions": [
+    {
+      "name": "ext.uptime.view",
+      "label": "See the checks",
+      "reach": "team",
+      "defaults": { "owner": true, "member": true, "viewer": true }
+    },
+    {
+      "name": "ext.uptime.manage",
+      "label": "Add and remove checks",
+      "reach": "resource",
+      "defaults": { "owner": true, "member": true, "viewer": false }
+    }
+  ],
+  "actions": {
+    "uptime.list": "ext.uptime.view",
+    "uptime.apps": "ext.uptime.manage",
+    "uptime.add": "ext.uptime.manage",
+    "uptime.remove": "ext.uptime.manage",
+    "uptime.check_now": "ext.uptime.manage",
+    "uptime.restart": "control_apps"
+  },
+  "settings": {
+    "alertWebhook": { "type": "url", "label": "Where to post when an app stops answering" }
+  },
+  "schedules": [{ "id": "check", "cron": "* * * * *" }],
+  "ui": {
+    "entry": "dist/index.mjs",
+    "styles": "dist/style.css",
+    "icon": "static/icon.svg",
+    "pages": [
+      { "path": "/", "title": "Uptime", "icon": "activity", "permission": "ext.uptime.view" }
+    ]
+  },
+  "worker": {
+    "entry": "worker/index.mjs",
+    "runtime": "quickjs",
+    "timeoutMs": 10000,
+    "memoryLimitMb": 32
+  },
+  "storage": { "quotaMb": 5 }
+}

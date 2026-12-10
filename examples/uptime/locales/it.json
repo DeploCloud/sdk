@@ -1,0 +1,12 @@
+{
+  "name": "Uptime",
+  "description": "Controlla che le tue app rispondano, lo mostra accanto a ogni app e ti avvisa quando una si ferma.",
+  "pages./.title": "Uptime",
+  "permissions.ext.uptime.view": "Vedere i controlli",
+  "permissions.ext.uptime.manage": "Aggiungere e togliere controlli",
+  "settings.alertWebhook.label": "Dove scrivere quando un'app smette di rispondere",
+  "messages": {
+    "alert.down": "{app} non risponde più su {url} ({detail}).",
+    "alert.up": "{app} risponde di nuovo."
+  }
+}

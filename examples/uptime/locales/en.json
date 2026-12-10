@@ -1,0 +1,6 @@
+{
+  "messages": {
+    "alert.down": "{app} stopped answering at {url} ({detail}).",
+    "alert.up": "{app} answers again."
+  }
+}
