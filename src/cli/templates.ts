@@ -1,3 +1,6 @@
+// Optional peer of the SDK, so Deplo never installs its native binary; extensions need it to build.
+const ROLLDOWN = "1.5.1";
+
 export interface InitOptions {
   slug: string;
   ui: boolean;
@@ -63,7 +66,7 @@ export function projectFiles(o: InitOptions): Record<string, string> {
       private: true,
       type: "module",
       scripts: { build: "deplo-ext build", pack: "deplo-ext pack", check: "deplo-ext check" },
-      devDependencies: { "@deplocloud/sdk": `^${o.sdkVersion}` },
+      devDependencies: { "@deplocloud/sdk": `^${o.sdkVersion}`, rolldown: `^${ROLLDOWN}` },
     }),
     "tsconfig.json": json({
       compilerOptions: {

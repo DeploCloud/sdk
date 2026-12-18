@@ -13,6 +13,8 @@ test("init, build and pack produce a package that passes check", async () => {
   await buildProject(root);
   expect(readFileSync(join(root, "worker/index.mjs"), "utf8")).toContain("tick");
   expect(existsSync(join(root, "dist/style.css"))).toBe(true);
+  const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  expect(pkg.devDependencies.rolldown).toMatch(/^\^1\./);
 
   const { path, result } = packProject(root);
   expect(result.ok).toBe(true);

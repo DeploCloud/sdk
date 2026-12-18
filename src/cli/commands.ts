@@ -46,7 +46,9 @@ export function readManifest(root: string): Manifest {
 
 async function bundle(input: string, entry: string, platform: "browser" | "neutral", root: string) {
   if (!existsSync(input)) throw new Error(`${relative(root, input)} is missing`);
-  const { build } = await import("rolldown");
+  const { build } = await import("rolldown").catch(() => {
+    throw new Error("deplo-ext build needs rolldown: bun add -d rolldown");
+  });
   const { output } = await build({
     input,
     platform,

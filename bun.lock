@@ -5,15 +5,21 @@
     "": {
       "name": "@deplocloud/sdk",
       "dependencies": {
-        "rolldown": "^1.5.1",
         "zod": "^4.6.7",
       },
       "devDependencies": {
         "@biomejs/biome": "^2.6.11",
         "@types/bun": "^1.4.5",
         "@types/node": "^26.6.12",
+        "rolldown": "^1.5.1",
         "typescript": "^7.1.2",
       },
+      "peerDependencies": {
+        "rolldown": "^1.5.1",
+      },
+      "optionalPeers": [
+        "rolldown",
+      ],
     },
   },
   "packages": {
