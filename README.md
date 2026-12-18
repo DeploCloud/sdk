@@ -27,7 +27,7 @@ bun add -d @deplocloud/sdk   # or: npm install -D @deplocloud/sdk
 | `init <slug>` | Creates a minimal extension in `./<slug>`. `--no-ui` or `--no-worker` leaves one part out. |
 | `build` | Bundles `src/worker.ts` to `worker/` (ES2020) and `src/ui.ts` to `dist/` with Rolldown. |
 | `pack` | Writes `checksums.sha256` and `<slug>-<version>.depx`, then checks it. |
-| `check [file.depx]` | Runs the install checks on a package (default: the one `pack` would write). |
+| `check [file.depx]` | Runs the install checks on a package (default: the one `pack` would write). `--deplo <version>` checks `compat`, `--public-key <pem>` verifies the signature. |
 
 ## Development
 
