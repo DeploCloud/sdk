@@ -1,0 +1,48 @@
+{
+  "name": "@deplocloud/sdk",
+  "version": "0.4.0",
+  "description": "Build and check extensions for Deplo: manifest schema, .depx install checks and the deplo-ext CLI.",
+  "license": "MIT",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DeploCloud/sdk.git"
+  },
+  "homepage": "https://github.com/DeploCloud/sdk#readme",
+  "bin": {
+    "deplo-ext": "dist/cli/index.js"
+  },
+  "exports": {
+    "./manifest": {
+      "types": "./dist/manifest/index.d.ts",
+      "import": "./dist/manifest/index.js"
+    },
+    "./package": {
+      "types": "./dist/package/index.d.ts",
+      "import": "./dist/package/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20.16"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli/index.js",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "test": "bun test",
+    "smoke": "bun run build && sh test/smoke.sh"
+  },
+  "dependencies": {
+    "rolldown": "^1.5.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/bun": "^1.4.5",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}
