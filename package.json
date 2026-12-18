@@ -15,11 +15,13 @@
   "exports": {
     "./manifest": {
       "types": "./dist/manifest/index.d.ts",
-      "import": "./dist/manifest/index.js"
+      "import": "./dist/manifest/index.js",
+      "default": "./dist/manifest/index.js"
     },
     "./package": {
       "types": "./dist/package/index.d.ts",
-      "import": "./dist/package/index.js"
+      "import": "./dist/package/index.js",
+      "default": "./dist/package/index.js"
     }
   },
   "files": [
