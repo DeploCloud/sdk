@@ -1,0 +1,260 @@
+import { describe, expect, test } from "bun:test";
+import { generateKeyPairSync, sign } from "node:crypto";
+import { deflateRawSync } from "node:zlib";
+import { checkPackage, checksumsFile, signedPayload } from "../src/package/index.js";
+import { writeZip } from "../src/package/zip.js";
+import { depx, enc, exampleFiles, exampleManifest, patchCentral } from "./fixtures.js";
+
+const opts = { deploVersion: "0.9.1" };
+const failure = (zip: Uint8Array, o: Parameters<typeof checkPackage>[1] = opts) => {
+  const r = checkPackage(zip, o);
+  if (r.ok) throw new Error("expected the checks to fail");
+  return r;
+};
+const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+
+function signed(files = exampleFiles(), key = privateKey): Uint8Array {
+  const all = new Map(files);
+  all.set("checksums.sha256", enc(checksumsFile(all)));
+  all.set("signature.sig", new Uint8Array(sign(null, signedPayload(all), key)));
+  return writeZip(all);
+}
+
+test("a valid unsigned package passes, not verified, with its file list", () => {
+  const r = checkPackage(depx(), opts);
+  expect(r).toMatchObject({ ok: true, verified: false });
+  if (!r.ok) return;
+  expect(r.manifest.slug).toBe("uptime");
+  expect(r.files).toEqual([
+    "checksums.sha256",
+    "dist/index.mjs",
+    "dist/style.css",
+    "manifest.json",
+    "static/icon.svg",
+    "worker/index.mjs",
+  ]);
+  expect(new TextDecoder().decode(r.contents.get("worker/index.mjs"))).toContain("check");
+});
+
+describe("1. size", () => {
+  test("a compression ratio over 10:1 is refused before inflating", () => {
+    const files = exampleFiles();
+    files.set("static/zeros.json", new Uint8Array(400 * 1024));
+    expect(failure(depx(files))).toMatchObject({
+      check: "size",
+      message: expect.stringMatching(/ratio/),
+    });
+  });
+
+  test("an entry that inflates past its declared size is caught", () => {
+    const files = exampleFiles();
+    files.set("static/data.json", enc("x".repeat(1000)));
+    const zip = depx(files);
+    patchCentral(zip, "static/data.json", (v, at) => v.setUint32(at + 24, 10, true));
+    expect(failure(zip)).toMatchObject({
+      check: "size",
+      message: expect.stringMatching(/declared size/),
+    });
+  });
+
+  test("a lying header cannot inflate a bomb into memory", () => {
+    const bomb = deflateRawSync(new Uint8Array(50 * 1024 * 1024));
+    const files = new Map([["static/bomb.json", bomb]]);
+    const zip = writeZip(files);
+    // Rewrite the entry as deflated data that claims to be 100 bytes.
+    patchCentral(zip, "static/bomb.json", (v, at) => {
+      v.setUint16(at + 10, 8, true);
+      v.setUint32(at + 24, 100, true);
+    });
+    expect(failure(zip).check).toBe("size");
+  });
+
+  test("more than 100 files is refused", () => {
+    const files = exampleFiles();
+    for (let i = 0; i < 100; i++) files.set(`static/f${i}.json`, enc(`{"i":${i}}`));
+    expect(failure(depx(files))).toMatchObject({
+      check: "size",
+      message: expect.stringMatching(/100/),
+    });
+  });
+
+  test("anything that is not a zip is refused", () => {
+    expect(failure(enc("not a zip")).check).toBe("size");
+  });
+});
+
+describe("2. paths", () => {
+  test("a ../ path is refused", () => {
+    const files = exampleFiles();
+    files.set("dist/../../evil.mjs", enc("x"));
+    expect(failure(depx(files))).toMatchObject({
+      check: "paths",
+      message: expect.stringMatching(/unsafe path/),
+    });
+  });
+
+  test("an absolute path is refused", () => {
+    const files = exampleFiles();
+    files.set("/etc/passwd", enc("x"));
+    expect(failure(depx(files)).check).toBe("paths");
+  });
+
+  test("a symlink is refused", () => {
+    const zip = depx();
+    patchCentral(zip, "static/icon.svg", (v, at) => {
+      v.setUint8(at + 5, 3);
+      v.setUint32(at + 38, 0o120777 << 16, true);
+    });
+    expect(failure(zip)).toMatchObject({
+      check: "paths",
+      message: expect.stringMatching(/symlink/),
+    });
+  });
+
+  test("a file outside the layout is refused", () => {
+    const files = exampleFiles();
+    files.set("notes.txt", enc("x"));
+    expect(failure(depx(files)).check).toBe("paths");
+  });
+
+  test("paths run before checksums", () => {
+    const files = exampleFiles();
+    files.set("../evil.mjs", enc("x"));
+    expect(failure(depx(files, false)).check).toBe("paths");
+  });
+});
+
+describe("3. checksums", () => {
+  test("a missing line is refused", () => {
+    const files = exampleFiles();
+    const sums = checksumsFile(files)
+      .split("\n")
+      .filter((l) => !l.endsWith("worker/index.mjs"));
+    files.set("checksums.sha256", enc(sums.join("\n")));
+    expect(failure(depx(files, false))).toMatchObject({
+      check: "checksums",
+      message: '"worker/index.mjs" is not listed in checksums.sha256',
+    });
+  });
+
+  test("a changed file is refused", () => {
+    const files = exampleFiles();
+    files.set("checksums.sha256", enc(checksumsFile(files)));
+    files.set("worker/index.mjs", enc("export function check() { return 2; }\n"));
+    expect(failure(depx(files, false)).message).toMatch(/does not match its checksum/);
+  });
+
+  test("a listed file that is missing is refused", () => {
+    const files = exampleFiles();
+    const sums = checksumsFile(files);
+    files.delete("dist/style.css");
+    files.set("checksums.sha256", enc(sums));
+    expect(failure(depx(files, false)).message).toMatch(
+      /"dist\/style.css" is listed .* but missing/,
+    );
+  });
+
+  test("no checksums.sha256 at all is refused", () => {
+    expect(failure(depx(exampleFiles(), false))).toMatchObject({
+      check: "checksums",
+      message: "checksums.sha256 is missing",
+    });
+  });
+});
+
+describe("4. signature", () => {
+  test("a valid signature verifies", () => {
+    expect(checkPackage(signed(), { ...opts, publicKey })).toMatchObject({
+      ok: true,
+      verified: true,
+    });
+  });
+
+  test("an unsigned package is accepted as not verified", () => {
+    expect(checkPackage(depx(), { ...opts, publicKey })).toMatchObject({
+      ok: true,
+      verified: false,
+    });
+  });
+
+  test("a signature from another key is rejected", () => {
+    const other = generateKeyPairSync("ed25519").privateKey;
+    expect(failure(signed(exampleFiles(), other), { ...opts, publicKey })).toMatchObject({
+      check: "signature",
+    });
+  });
+
+  test("a garbage signature is rejected", () => {
+    const all = exampleFiles();
+    all.set("checksums.sha256", enc(checksumsFile(all)));
+    all.set("signature.sig", enc("not a signature"));
+    expect(failure(writeZip(all), { ...opts, publicKey }).check).toBe("signature");
+  });
+
+  test("a PEM key works as well as a KeyObject", () => {
+    const pem = publicKey.export({ format: "pem", type: "spki" }).toString();
+    expect(checkPackage(signed(), { ...opts, publicKey: pem })).toMatchObject({ verified: true });
+  });
+
+  test("a non-Ed25519 key is a caller error", () => {
+    const rsa = generateKeyPairSync("rsa", { modulusLength: 1024 }).publicKey;
+    expect(() => checkPackage(signed(), { ...opts, publicKey: rsa })).toThrow(/Ed25519/);
+  });
+});
+
+describe("5. manifest", () => {
+  const withManifest = (
+    change: (m: ReturnType<typeof exampleManifest> & Record<string, unknown>) => void,
+  ) => {
+    const m = exampleManifest() as ReturnType<typeof exampleManifest> & Record<string, unknown>;
+    change(m);
+    return depx(exampleFiles(m));
+  };
+
+  test("an unknown field is refused", () => {
+    expect(failure(withManifest((m) => (m.extra = true)))).toMatchObject({
+      check: "manifest",
+      message: expect.stringMatching(/extra/),
+    });
+  });
+
+  test("a NEVER_GRANTED permission is refused", () => {
+    expect(failure(withManifest((m) => m.permissions.push("delete_team"))).message).toMatch(
+      /"delete_team" is never granted/,
+    );
+  });
+
+  test("compat is checked against the Deplo version", () => {
+    expect(failure(depx(), { deploVersion: "0.8.5" }).message).toMatch(
+      /needs Deplo 0.9.0 or later/,
+    );
+    expect(failure(depx(), { deploVersion: "0.9.0-canary.7" }).check).toBe("manifest");
+    const capped = withManifest((m) => {
+      m.compat.deploMax = "0.9.5";
+    });
+    expect(failure(capped, { deploVersion: "1.0.0" }).message).toMatch(/up to 0.9.5/);
+    expect(checkPackage(capped, { deploVersion: "0.9.5" }).ok).toBe(true);
+    expect(checkPackage(depx(), { deploVersion: null }).ok).toBe(true);
+  });
+
+  test("dist/ needs ui, and a declared entry must be in the package", () => {
+    const noUi = exampleManifest() as Record<string, unknown>;
+    delete noUi.ui;
+    expect(failure(depx(exampleFiles(noUi))).message).toBe("dist/ needs a ui section");
+    const files = exampleFiles();
+    files.delete("static/icon.svg");
+    expect(failure(depx(files)).message).toBe(
+      '"static/icon.svg" is declared but not in the package',
+    );
+  });
+
+  test("invalid JSON is refused", () => {
+    const files = exampleFiles();
+    files.set("manifest.json", enc("{"));
+    expect(failure(depx(files)).check).toBe("manifest");
+  });
+
+  test("an invalid deploVersion is a caller error", () => {
+    expect(() => checkPackage(depx(), { deploVersion: "latest" })).toThrow(TypeError);
+  });
+});

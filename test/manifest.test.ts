@@ -1,0 +1,156 @@
+import { describe, expect, test } from "bun:test";
+import {
+  compareSemver,
+  DEPLO_CAPABILITIES,
+  EXTENSION_ACTIONS,
+  NEVER_GRANTED,
+  parseManifest,
+} from "../src/manifest/index.js";
+import { exampleManifest } from "./fixtures.js";
+
+type M = ReturnType<typeof exampleManifest> & Record<string, unknown>;
+
+function errors(change: (m: M) => void): string[] {
+  const m = exampleManifest() as M;
+  change(m);
+  const r = parseManifest(m);
+  return r.ok ? [] : r.errors;
+}
+const fails = (change: (m: M) => void, match: RegExp) =>
+  expect(errors(change).join("\n")).toMatch(match);
+
+describe("catalog", () => {
+  test("mirrors Deplo's counts and never grants a capability it lacks", () => {
+    expect(EXTENSION_ACTIONS).toHaveLength(56);
+    expect(DEPLO_CAPABILITIES).toHaveLength(46);
+    for (const c of NEVER_GRANTED) expect(DEPLO_CAPABILITIES).toContain(c);
+  });
+});
+
+describe("parseManifest", () => {
+  test("accepts the full example of extension-package.md §3", () => {
+    expect(parseManifest(exampleManifest())).toMatchObject({ ok: true });
+  });
+
+  test("an unknown field is an error, at the top and nested", () => {
+    fails((m) => {
+      m.colour = "red";
+    }, /colour/);
+    fails((m) => {
+      (m.worker as Record<string, unknown>).threads = 2;
+    }, /threads/);
+  });
+
+  test("provides is rejected in v1", () =>
+    fails((m) => {
+      m.provides = [];
+    }, /provides is not supported/));
+
+  test("identity: slug, strict semver, schemaVersion and apiVersion", () => {
+    fails((m) => {
+      m.slug = "Up";
+    }, /slug/);
+    fails((m) => {
+      m.version = "1.2";
+    }, /version/);
+    fails((m) => {
+      m.version = "1.2.0+build.1";
+    }, /version/);
+    fails((m) => {
+      (m as Record<string, unknown>).schemaVersion = 2;
+    }, /schemaVersion/);
+    fails((m) => {
+      (m.compat as Record<string, unknown>).apiVersion = "v2";
+    }, /apiVersion/);
+    fails((m) => {
+      m.compat.deploMax = "0.8.0";
+    }, /deploMax is lower/);
+  });
+
+  test("permissions must come from the catalog, parametrized ones with a parameter", () => {
+    fails((m) => m.permissions.push("apps.teleport"), /unknown permission "apps.teleport"/);
+    fails((m) => m.permissions.push("net.fetch"), /needs a parameter/);
+    fails((m) => m.permissions.push("cron: daily"), /takes no parameter/);
+    fails((m) => m.permissions.push("net.fetch: https://evil.example/x"), /not a host name/);
+    fails((m) => m.permissions.push("apps.list"), /listed twice/);
+    fails(
+      (m) => m.permissions.push("net.fetch.configurable: target"),
+      /url setting named "target"/,
+    );
+  });
+
+  test("a configurable destination points at a url setting", () => {
+    const m = exampleManifest() as M;
+    m.permissions.push("net.fetch.configurable: target");
+    (m.settings as Record<string, unknown>).target = { type: "url", label: "Target" };
+    expect(parseManifest(m).ok).toBe(true);
+  });
+
+  test("at most five outbound destinations", () =>
+    fails((m) => {
+      for (const h of ["a.example", "b.example", "c.example", "d.example", "e.example"])
+        m.permissions.push(`net.fetch: ${h}`);
+    }, /at most 5 outbound/));
+
+  test("a NEVER_GRANTED capability is refused as a permission and as an action's permission", () => {
+    fails((m) => m.permissions.push("manage_members"), /"manage_members" is never granted/);
+    fails((m) => {
+      m.actions["uptime.invite"] = "manage_tokens";
+    }, /"manage_tokens" is never granted/);
+  });
+
+  test("user permissions carry the ext.<slug>. prefix and actions point at something real", () => {
+    fails((m) => {
+      m.user_permissions[0] = { ...m.user_permissions[0], name: "ext.other.add_check" } as never;
+    }, /must start with "ext.uptime."/);
+    fails((m) => {
+      m.actions["uptime.x"] = "ext.uptime.nothing";
+    }, /neither a declared user permission nor a Deplo capability/);
+    fails((m) => {
+      m.user_permissions[0] = { ...m.user_permissions[0], name: "ext.uptime.*" } as never;
+    }, /ext.<slug>.<function>/);
+  });
+
+  test("schedules need cron, five fields and unique ids", () => {
+    fails((m) => {
+      m.permissions = m.permissions.filter((p) => p !== "cron");
+    }, /need the "cron" permission/);
+    fails((m) => {
+      m.schedules = [{ id: "check", cron: "*/10 * * * * *" }];
+    }, /five-field/);
+    fails((m) => {
+      m.schedules.push({ id: "check", cron: "0 * * * *" });
+    }, /declared twice/);
+  });
+
+  test("limits: worker memory and timeout, storage quota", () => {
+    fails((m) => {
+      m.worker.memoryLimitMb = 65;
+    }, /memoryLimitMb/);
+    fails((m) => {
+      m.worker.timeoutMs = 10001;
+    }, /timeoutMs/);
+    fails((m) => {
+      m.storage.quotaMb = 101;
+    }, /quotaMb/);
+  });
+});
+
+describe("compareSemver", () => {
+  test("follows semver precedence, prereleases included", () => {
+    const order = [
+      "0.9.0-canary.7",
+      "0.9.0-canary.10",
+      "0.9.0-rc",
+      "0.9.0",
+      "0.9.1",
+      "0.10.0",
+      "1.0.0",
+    ];
+    for (let i = 1; i < order.length; i++)
+      expect(compareSemver(order[i - 1] as string, order[i] as string)).toBeLessThan(0);
+    expect(compareSemver("1.0.0-alpha", "1.0.0-alpha.1")).toBeLessThan(0);
+    expect(compareSemver("1.0.0-1", "1.0.0-a")).toBeLessThan(0);
+    expect(compareSemver("2.0.0", "2.0.0")).toBe(0);
+  });
+});
