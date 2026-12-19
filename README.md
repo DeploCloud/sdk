@@ -90,8 +90,8 @@ declares in `db/schema.json`:
 - Names match `^[a-z][a-z0-9_]{0,62}$`; `kv` and Postgres system columns are reserved. At most
   32 tables, 64 columns and 8 indexes a table (`DB_LIMITS`).
 - `check` refuses a broken `db/schema.json`. An update may only add: new tables, new nullable or
-  defaulted columns, new indexes. `diffDbSchema(old, next)` lists what it adds and, by name,
-  everything it would drop, rename or change.
+  defaulted columns, new indexes, or make a column nullable. `diffDbSchema(old, next)` lists what it
+  adds and relaxes and, by name, everything it would drop, rename or change.
 
 A worker reaches storage through `__deplo.call`:
 

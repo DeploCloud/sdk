@@ -5,15 +5,25 @@ export interface DbSchemaDiff {
   errors: string[];
   addedTables: string[];
   addedColumns: { table: string; column: string }[];
+  /** Existing columns that become nullable: Deplo drops their NOT NULL. */
+  relaxedColumns: { table: string; column: string }[];
   addedIndexes: { table: string; columns: string[] }[];
 }
 
 const sameColumn = (a: DbColumn, b: DbColumn) =>
   a.type === b.type && !!a.nullable === !!b.nullable && a.default === b.default;
+const relaxed = (a: DbColumn, b: DbColumn) =>
+  a.type === b.type && a.default === b.default && !a.nullable && !!b.nullable;
 
-/** What an update from `old` to `next` adds; anything it drops, renames or changes is an error. */
+/** What an update from `old` to `next` adds or makes optional; any other change is an error. */
 export function diffDbSchema(old: DbSchema | null, next: DbSchema | null): DbSchemaDiff {
-  const diff: DbSchemaDiff = { errors: [], addedTables: [], addedColumns: [], addedIndexes: [] };
+  const diff: DbSchemaDiff = {
+    errors: [],
+    addedTables: [],
+    addedColumns: [],
+    relaxedColumns: [],
+    addedIndexes: [],
+  };
   const before = old?.tables ?? {};
   const after = next?.tables ?? {};
   for (const t of Object.keys(before))
@@ -27,6 +37,7 @@ export function diffDbSchema(old: DbSchema | null, next: DbSchema | null): DbSch
     for (const [c, oc] of Object.entries(ot.columns)) {
       const nc = nt.columns[c];
       if (!nc) diff.errors.push(`column "${t}.${c}" is dropped`);
+      else if (relaxed(oc, nc)) diff.relaxedColumns.push({ table: t, column: c });
       else if (!sameColumn(oc, nc)) diff.errors.push(`column "${t}.${c}" is changed`);
     }
     for (const [c, nc] of Object.entries(nt.columns)) {

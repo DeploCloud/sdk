@@ -56,6 +56,7 @@ describe("diffDbSchema", () => {
       errors: [],
       addedTables: ["notes"],
       addedColumns: [],
+      relaxedColumns: [],
       addedIndexes: [],
     });
   });
@@ -74,6 +75,7 @@ describe("diffDbSchema", () => {
         { table: "notes", column: "pinned" },
         { table: "notes", column: "title" },
       ],
+      relaxedColumns: [],
       addedIndexes: [{ table: "notes", columns: ["pinned", "id"] }],
     });
   });
@@ -85,6 +87,15 @@ describe("diffDbSchema", () => {
       nullable: false,
     };
     expect(diffDbSchema(v1, next).errors).toEqual([]);
+  });
+
+  test("a column that becomes nullable is relaxed, not changed", () => {
+    const old = clone();
+    (old.tables.notes as DbSchema["tables"][string]).columns.body = { type: "text" };
+    const diff = diffDbSchema(old, v1);
+    expect(diff.errors).toEqual([]);
+    expect(diff.relaxedColumns).toEqual([{ table: "notes", column: "body" }]);
+    expect(diffDbSchema(v1, old).errors).toEqual(['column "notes.body" is changed']);
   });
 
   test("anything dropped, renamed or changed is an error, by name", () => {
