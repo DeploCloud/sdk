@@ -1,0 +1,17 @@
+{
+  "tables": {
+    "probes": {
+      "columns": {
+        "id": { "type": "text" },
+        "attempts": { "type": "integer", "default": 0 },
+        "bytes": { "type": "bigint", "default": 0 },
+        "ok": { "type": "boolean", "default": false },
+        "score": { "type": "real", "nullable": true },
+        "note": { "type": "text", "nullable": true },
+        "created_at": { "type": "timestamptz", "default": "now" }
+      },
+      "primaryKey": ["id"],
+      "indexes": [["created_at"]]
+    }
+  }
+}

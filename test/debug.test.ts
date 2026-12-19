@@ -1,21 +1,34 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildProject, packProject } from "../src/cli/commands.js";
 import {
+  dbSchemaSchema,
   EXTENSION_ACTIONS,
   EXTENSION_ONLY_PERMISSIONS,
   type Manifest,
   manifestSchema,
   PARAMETRIZED_PERMISSIONS,
   parseManifest,
+  STORAGE_CALLS,
 } from "../src/manifest/index.js";
 import { checkPackage } from "../src/package/index.js";
+import { ERROR_CODES } from "../src/ui/protocol.js";
 import { buildVariant, refusalRules, variants } from "./debug-variants.js";
 
 const source = new URL("../examples/debug/", import.meta.url).pathname;
 const manifest: Manifest = JSON.parse(readFileSync(join(source, "manifest.json"), "utf8"));
+const dbSchema = JSON.parse(readFileSync(join(source, "db/schema.json"), "utf8"));
 const work = mkdtempSync(join(tmpdir(), "deplo-debug-"));
 let files: Map<string, Uint8Array>;
 let depx: Uint8Array;
@@ -28,6 +41,14 @@ const LANGUAGES = ["de", "en", "es", "fr", "it", "pt-BR"];
 beforeAll(async () => {
   const root = join(work, "debug");
   cpSync(source, root, { recursive: true });
+  // The page imports @deplocloud/sdk/ui: point it at this repo's source, no build needed.
+  const sdk = join(root, "node_modules/@deplocloud/sdk");
+  mkdirSync(sdk, { recursive: true });
+  symlinkSync(new URL("../src", import.meta.url).pathname, join(sdk, "src"));
+  writeFileSync(
+    join(sdk, "package.json"),
+    '{"type":"module","exports":{"./ui":"./src/ui/index.ts"}}',
+  );
   await buildProject(root);
   const { path, result } = packProject(root);
   if (!result.ok) throw new Error(`the debug package fails ${result.check}: ${result.message}`);
@@ -72,18 +93,30 @@ describe("the debug extension", () => {
     );
   });
 
-  test("its locales only translate strings the manifest has", () => {
+  test("its locales translate the manifest and the page, and nothing else", () => {
+    const page = readFileSync(join(source, "src/ui.ts"), "utf8");
     const keys = new Set([
       "name",
       "description",
       ...(manifest.user_permissions ?? []).map((u) => `permissions.${u.name}`),
       ...(manifest.ui?.pages ?? []).map((p) => `pages.${p.path}.title`),
       ...Object.keys(manifest.settings ?? {}).map((s) => `settings.${s}.label`),
+      ...[...page.matchAll(/t\("(ui\.[^"]+)"/g)].map((m) => m[1] as string),
+      ...[...page.matchAll(/"(ui\.(?:running|loading))"/g)].map((m) => m[1] as string),
+      ...["action", "result", "detail"].map((c) => `ui.column.${c}`),
+      ...["ok", "error"].map((r) => `ui.result.${r}`),
+      ...["ui", "cron", "event"].map((tr) => `ui.trigger.${tr}`),
+      ...ERROR_CODES.map((c) => `ui.errors.${c}`),
     ]);
     for (const lang of readdirSync(join(source, "locales"))) {
       const locale = JSON.parse(readFileSync(join(source, "locales", lang), "utf8"));
       expect(Object.keys(locale).sort()).toEqual([...keys].sort());
     }
+  });
+
+  test("its db/schema.json is in the package and uses every column type", () => {
+    expect(files.has("db/schema.json")).toBe(true);
+    expect(unused(dbSchemaSchema, [dbSchema], "")).toEqual([]);
   });
 
   test("its handlers match the functions, schedules and events of the manifest", async () => {
@@ -116,6 +149,22 @@ describe("the debug extension", () => {
     expect(await w.functions["debug.report"]()).toEqual(report);
   });
 
+  test("a report that cannot be saved is still returned, with the failure in it", async () => {
+    globalThis.__deplo = {
+      async call(action, input) {
+        if (action === "storage.write" && (input as { key: string }).key === "report")
+          throw Object.assign(new Error("quota"), { code: "UNAVAILABLE" });
+        return action === "storage.read" ? null : { id: "own-1" };
+      },
+    };
+    const report = await (await worker()).functions["debug.run"]();
+    expect(report.checks.at(-1)).toEqual({
+      action: "storage.write",
+      ok: false,
+      error: "saving the report: UNAVAILABLE: quota",
+    });
+  });
+
   test("a refused creation skips what depends on it, and nothing is sent without an id", async () => {
     const { calls } = fakeDeplo((a) => a === "apps.create");
     const report = await (await worker()).schedules.suite();
@@ -134,8 +183,7 @@ describe("the debug extension keeps up with the SDK", () => {
     const called = new Set(calls.map((c) => c.action));
     const actions = EXTENSION_ACTIONS.filter((a) => !INSTANCE_ONLY.includes(a));
     const runtime = [
-      "storage.read",
-      "storage.write",
+      ...Object.keys(STORAGE_CALLS),
       "ui.toast",
       "net.fetch",
       "net.fetch.configurable",

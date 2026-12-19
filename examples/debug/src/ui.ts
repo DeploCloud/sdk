@@ -1,14 +1,5 @@
+import { DeploError, defineUI, type UI } from "@deplocloud/sdk/ui";
 import type { Report } from "./worker.js";
-
-// shortcut: the Shell protocol is not defined yet, align with @deplocloud/sdk/ui when it is
-function callFunction(fn: string, input: object = {}): Promise<unknown> {
-  return new Promise((resolve, reject) => {
-    const channel = new MessageChannel();
-    channel.port1.onmessage = ({ data }) =>
-      data.ok ? resolve(data.value) : reject(new Error(data.error));
-    window.parent.postMessage({ type: "deplo.function", fn, input }, "*", [channel.port2]);
-  });
-}
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = "") => {
   const node = document.createElement(tag);
@@ -17,53 +8,77 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className 
   return node;
 };
 
-const title = el("h1", "Debug");
-const intro = el(
-  "p",
-  "Every action Deplo offers an extension, called on resources the suite creates and then deletes.",
-  "muted",
-);
-const run = el("button", "Run suite", "primary");
-const refresh = el("button", "Refresh");
-const status = el("p", "", "muted");
-const toolbar = el("div", "", "toolbar");
-toolbar.append(run, refresh);
-const body = el("div");
-document.body.append(title, intro, toolbar, status, body);
+function mount(ui: UI) {
+  const { t } = ui;
+  const run = el("button", t("ui.run"), "primary");
+  const refresh = el("button", t("ui.refresh"));
+  const toolbar = el("div", "", "toolbar");
+  toolbar.append(run, refresh);
+  const status = el("p", "", "status");
+  status.setAttribute("role", "status");
+  const body = el("div");
+  document.body.append(
+    el("h1", t("pages./.title")),
+    el("p", t("ui.intro"), "muted"),
+    toolbar,
+    status,
+    body,
+  );
 
-function render(report: Report | null) {
-  body.replaceChildren();
-  if (!report) {
-    status.textContent = "No report yet. Run the suite to make one.";
-    return;
+  const say = (text: string, error = false) => {
+    status.textContent = text;
+    status.classList.toggle("failed", error);
+  };
+
+  function render(report: Report | null) {
+    body.replaceChildren();
+    if (!report) {
+      say("");
+      body.append(el("p", t("ui.empty"), "empty"));
+      return;
+    }
+    const failed = report.checks.filter((c) => !c.ok).length;
+    say(
+      t("ui.status", {
+        ok: report.checks.length - failed,
+        error: failed,
+        trigger: t(`ui.trigger.${report.trigger}`),
+        finishedAt: new Date(report.finishedAt).toLocaleString(ui.lang),
+      }),
+    );
+    const table = el("table");
+    const head = table.createTHead().insertRow();
+    for (const h of ["action", "result", "detail"]) head.append(el("th", t(`ui.column.${h}`)));
+    const rows = table.createTBody();
+    for (const c of report.checks) {
+      const row = rows.insertRow();
+      row.insertCell().append(el("code", c.action));
+      const result = c.ok ? "ok" : "error";
+      row.insertCell().append(el("span", t(`ui.result.${result}`), result));
+      row.insertCell().append(el("code", (c.ok ? c.value : c.error) ?? "", "detail"));
+    }
+    const scroll = el("div", "", "table-scroll");
+    scroll.append(table);
+    body.append(scroll);
   }
-  const failed = report.checks.filter((c) => !c.ok).length;
-  status.textContent = `${report.checks.length - failed} OK, ${failed} ERROR. Run by ${report.trigger}, finished ${new Date(report.finishedAt).toLocaleString()}.`;
-  const table = el("table");
-  const head = table.createTHead().insertRow();
-  for (const h of ["Action", "Result", "Detail"]) head.append(el("th", h));
-  const rows = table.createTBody();
-  for (const c of report.checks) {
-    const row = rows.insertRow();
-    row.insertCell().append(el("code", c.action));
-    row.insertCell().append(el("span", c.ok ? "OK" : "ERROR", c.ok ? "ok" : "error"));
-    row.insertCell().append(el("code", (c.ok ? c.value : c.error) ?? "", "detail"));
+
+  async function load(fn: string, busy: string) {
+    run.disabled = refresh.disabled = true;
+    say(t(busy));
+    try {
+      render(await ui.call<Report | null>(fn));
+    } catch (e) {
+      const code = e instanceof DeploError ? e.code : "INTERNAL";
+      say(t("ui.failed", { reason: t(`ui.errors.${code}`) }), true);
+    } finally {
+      run.disabled = refresh.disabled = false;
+    }
   }
-  body.append(table);
+
+  run.onclick = () => load("debug.run", "ui.running");
+  refresh.onclick = () => load("debug.report", "ui.loading");
+  load("debug.report", "ui.loading");
 }
 
-async function load(fn: string, busy: string) {
-  run.disabled = refresh.disabled = true;
-  status.textContent = busy;
-  try {
-    render((await callFunction(fn)) as Report | null);
-  } catch (e) {
-    status.textContent = `Could not load the report: ${(e as Error).message}`;
-  } finally {
-    run.disabled = refresh.disabled = false;
-  }
-}
-
-run.onclick = () => load("debug.run", "Running the suite");
-refresh.onclick = () => load("debug.report", "Loading the report");
-load("debug.report", "Loading the report");
+// Outside Deplo there are no messages to translate with: the SDK's own reason is all there is.
+defineUI().then(mount, (e: Error) => document.body.append(el("p", e.message, "status failed")));

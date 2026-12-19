@@ -9,7 +9,10 @@
     "noUncheckedIndexedAccess": true,
     "verbatimModuleSyntax": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    "paths": {
+      "@deplocloud/sdk/*": ["./src/*/index.ts"]
+    }
   },
   "include": ["src", "test", "examples"]
 }
