@@ -24,6 +24,7 @@
   "ui.result.ok": "OK",
   "ui.result.error": "ERRORE",
   "ui.failed": "Impossibile caricare il report: {reason}",
+  "ui.runFailed": "Impossibile eseguire la suite: {reason}",
   "ui.errors.NOT_FOUND": "la funzione non esiste.",
   "ui.errors.FORBIDDEN": "non hai il permesso di farlo.",
   "ui.errors.BAD_INPUT": "la richiesta non era valida.",

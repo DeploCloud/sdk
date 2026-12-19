@@ -24,6 +24,7 @@
   "ui.result.ok": "OK",
   "ui.result.error": "FEHLER",
   "ui.failed": "Der Bericht konnte nicht geladen werden: {reason}",
+  "ui.runFailed": "Die Suite konnte nicht ausgeführt werden: {reason}",
   "ui.errors.NOT_FOUND": "die Funktion wurde nicht gefunden.",
   "ui.errors.FORBIDDEN": "dafür fehlt dir die Berechtigung.",
   "ui.errors.BAD_INPUT": "die Anfrage war ungültig.",

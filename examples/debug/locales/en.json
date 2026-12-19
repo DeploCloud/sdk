@@ -24,6 +24,7 @@
   "ui.result.ok": "OK",
   "ui.result.error": "ERROR",
   "ui.failed": "Could not load the report: {reason}",
+  "ui.runFailed": "Could not run the suite: {reason}",
   "ui.errors.NOT_FOUND": "the function was not found.",
   "ui.errors.FORBIDDEN": "you are not allowed to do this.",
   "ui.errors.BAD_INPUT": "the request was not valid.",

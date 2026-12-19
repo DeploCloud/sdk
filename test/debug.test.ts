@@ -102,7 +102,9 @@ describe("the debug extension", () => {
       ...(manifest.ui?.pages ?? []).map((p) => `pages.${p.path}.title`),
       ...Object.keys(manifest.settings ?? {}).map((s) => `settings.${s}.label`),
       ...[...page.matchAll(/t\("(ui\.[^"]+)"/g)].map((m) => m[1] as string),
-      ...[...page.matchAll(/"(ui\.(?:running|loading))"/g)].map((m) => m[1] as string),
+      ...[...page.matchAll(/"(ui\.(?:running|loading|failed|runFailed))"/g)].map(
+        (m) => m[1] as string,
+      ),
       ...["action", "result", "detail"].map((c) => `ui.column.${c}`),
       ...["ok", "error"].map((r) => `ui.result.${r}`),
       ...["ui", "cron", "event"].map((tr) => `ui.trigger.${tr}`),

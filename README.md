@@ -19,7 +19,7 @@ without it, so a server that only checks packages never installs its native bina
 
 | Entry | What it gives you |
 | --- | --- |
-| `@deplocloud/sdk/manifest` | The strict `manifest.json` schema (`parseManifest`), the permission catalog names and `NEVER_GRANTED`; the `db/schema.json` schema (`parseDbSchema`, `diffDbSchema`) and the storage call inputs (`storageInputs`, `STORAGE_CALLS`). |
+| `@deplocloud/sdk/manifest` | The strict `manifest.json` schema (`parseManifest`, `readAction`), the permission catalog names and `NEVER_GRANTED`; the `db/schema.json` schema (`parseDbSchema`, `diffDbSchema`) and the storage call inputs (`storageInputs`, `STORAGE_CALLS`). |
 | `@deplocloud/sdk/package` | `checkPackage(bytes, options)`: the install checks Deplo runs on a `.depx`, in order, first failure stops. |
 | `@deplocloud/sdk/ui` | `defineUI()` for an extension page, and the Shell protocol types Deplo builds against. Browser only. |
 | `deplo-ext` (bin) | The command below. |
@@ -32,6 +32,27 @@ without it, so a server that only checks packages never installs its native bina
 | `build` | Bundles `src/worker.ts` to `worker/` (ES2020) and `src/ui.ts` to `dist/` with Rolldown, an optional peer dependency: `bun add -d rolldown` (`init` adds it). |
 | `pack` | Writes `checksums.sha256` and `<slug>-<version>.depx`, then checks it. |
 | `check [file.depx]` | Runs the install checks on a package (default: the one `pack` would write). `--deplo <version>` checks `compat`, `--public-key <pem>` verifies the signature. |
+
+## Functions: `actions`
+
+Each function of the extension has one permission: a user permission it declares in
+`user_permissions`, or a Deplo capability such as `view`. A function guarded by a user permission
+with `reach: "resource"` can also say which input field names the resource it acts on, so a role
+limited to some folders or projects can use it on the resources it reaches:
+
+```json
+"actions": {
+  "debug.inspect_app": { "permission": "ext.debug.inspect_app", "resource": { "app": "appId" } },
+  "debug.report": "ext.debug.read_report",
+  "debug.ping": "view"
+}
+```
+
+- `resource` names exactly one kind, `app`, `database` or `project`, and the input field that
+  holds its id, a plain identifier (`^[A-Za-z][A-Za-z0-9_]*$`). It is optional.
+- Only a user permission with `reach: "resource"` takes a `resource`; a Deplo capability keeps the
+  plain string form.
+- `readAction(entry)` reads either form as `{ permission, resource?: { kind, field } }`.
 
 ## Pages: `/ui`
 

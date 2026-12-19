@@ -5,6 +5,7 @@ import {
   EXTENSION_ACTIONS,
   NEVER_GRANTED,
   parseManifest,
+  readAction,
 } from "../src/manifest/index.js";
 import { exampleManifest } from "./fixtures.js";
 
@@ -109,6 +110,33 @@ describe("parseManifest", () => {
     fails((m) => {
       m.user_permissions[0] = { ...m.user_permissions[0], name: "ext.uptime.*" } as never;
     }, /ext.<slug>.<function>/);
+  });
+
+  test("a function names its resource only through a resource-reach user permission", () => {
+    const m = exampleManifest() as M;
+    const entry = { permission: "ext.uptime.add_check", resource: { app: "appId" } };
+    (m.actions as Record<string, unknown>)["uptime.add_check"] = entry;
+    expect(parseManifest(m).ok).toBe(true);
+    const set = (e: unknown) => (m: M) => {
+      (m.actions as Record<string, unknown>)["uptime.add_check"] = e;
+    };
+    fails(set({ ...entry, resource: {} }), /exactly one of app, database, project/);
+    fails(set({ ...entry, resource: { app: "input.appId" } }), /plain identifier/);
+    fails(set({ ...entry, resource: { app: "appId" }, extra: 1 }), /extra/);
+    fails(
+      set({ permission: "ext.uptime.manage_slack", resource: { app: "appId" } }),
+      /reach "team"/,
+    );
+    fails(set({ permission: "manage_monitoring", resource: { app: "appId" } }), /Deplo capability/);
+  });
+
+  test("readAction reads both forms of an actions entry", () => {
+    expect(readAction("view")).toEqual({ permission: "view" });
+    expect(readAction({ permission: "ext.a.b" })).toEqual({ permission: "ext.a.b" });
+    expect(readAction({ permission: "ext.a.b", resource: { database: "dbId" } })).toEqual({
+      permission: "ext.a.b",
+      resource: { kind: "database", field: "dbId" },
+    });
   });
 
   test("schedules need cron, five fields and unique ids", () => {
