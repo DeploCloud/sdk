@@ -1,0 +1,11 @@
+{
+  "name": "Debug",
+  "description": "Calls every action Deplo offers an extension, on resources it creates and deletes, and reports what passed.",
+  "permissions.ext.debug.inspect_app": "Inspect one app",
+  "permissions.ext.debug.read_report": "Read the debug report",
+  "permissions.ext.debug.run_suite": "Run the debug suite",
+  "pages./.title": "Debug",
+  "settings.greeting.label": "Greeting shown in the report",
+  "settings.apiToken.label": "Token sent to the configurable target",
+  "settings.webhookTarget.label": "Where the suite posts its report"
+}

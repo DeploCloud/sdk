@@ -1,0 +1,11 @@
+{
+  "name": "Debug",
+  "description": "Chama cada ação que o Deplo oferece a uma extensão, nos recursos que cria e apaga, e informa o que passou.",
+  "permissions.ext.debug.inspect_app": "Inspecionar um App",
+  "permissions.ext.debug.read_report": "Ler o relatório de depuração",
+  "permissions.ext.debug.run_suite": "Executar a suíte de depuração",
+  "pages./.title": "Debug",
+  "settings.greeting.label": "Saudação exibida no relatório",
+  "settings.apiToken.label": "Token enviado ao destino configurável",
+  "settings.webhookTarget.label": "Para onde a suíte envia seu relatório"
+}

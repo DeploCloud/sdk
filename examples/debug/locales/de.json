@@ -1,0 +1,11 @@
+{
+  "name": "Debug",
+  "description": "Ruft jede Aktion auf, die Deplo einer Erweiterung bietet, auf Ressourcen, die sie selbst anlegt und löscht, und meldet, was durchging.",
+  "permissions.ext.debug.inspect_app": "Eine App prüfen",
+  "permissions.ext.debug.read_report": "Den Debug-Bericht lesen",
+  "permissions.ext.debug.run_suite": "Die Debug-Suite ausführen",
+  "pages./.title": "Debug",
+  "settings.greeting.label": "Begrüßung im Bericht",
+  "settings.apiToken.label": "Token für das konfigurierbare Ziel",
+  "settings.webhookTarget.label": "Wohin die Suite ihren Bericht sendet"
+}
