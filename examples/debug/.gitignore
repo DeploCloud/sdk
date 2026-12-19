@@ -1,3 +1,4 @@
 dist
 worker
 *.depx
+!debug-*.depx
