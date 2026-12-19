@@ -1,0 +1,125 @@
+import {
+  type Brand,
+  type CallMessage,
+  type ConnectMessage,
+  type ErrorCode,
+  PROTOCOL_VERSION,
+  type ShellMessage,
+  type Theme,
+} from "./protocol.js";
+
+export * from "./protocol.js";
+
+const CONNECT_TIMEOUT_MS = 10_000;
+// Above the worker's own 10 s limit, so a slow function fails as Deplo reports it, not here.
+const CALL_TIMEOUT_MS = 30_000;
+const CSS_VAR = /^--[a-z0-9-]+$/;
+
+/** A refused or failed call, or a page opened outside Deplo; `code` is the stable part. */
+export class DeploError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = "DeploError";
+  }
+}
+
+export interface UI {
+  readonly lang: string;
+  /** The current theme, already applied to the document. */
+  readonly theme: Theme;
+  readonly brand: Brand;
+  /** The message for `key` in the user's language, `{name}` replaced from `vars`; the key itself when missing. */
+  t(key: string, vars?: Record<string, string | number>): string;
+  /** Runs one of this extension's functions; rejects with a DeploError. */
+  call<T = unknown>(fn: string, input?: unknown): Promise<T>;
+  /** Called after each theme change is applied; returns the unsubscribe. */
+  onTheme(listener: (theme: Theme) => void): () => void;
+}
+
+function applyTheme(theme: Theme): void {
+  const root = document.documentElement;
+  for (const [name, value] of Object.entries(theme.vars))
+    if (CSS_VAR.test(name) && typeof value === "string") root.style.setProperty(name, value);
+  root.style.colorScheme = theme.mode;
+  root.classList.toggle("dark", theme.mode === "dark");
+}
+
+/** Connects the page to Deplo's Shell; resolves once the Shell has sent the language, theme and messages. */
+export function defineUI(): Promise<UI> {
+  return new Promise((resolve, reject) => {
+    if (typeof window === "undefined" || window.parent === window) {
+      reject(new DeploError("UNAVAILABLE", "the page is not running inside Deplo"));
+      return;
+    }
+    const { port1, port2 } = new MessageChannel();
+    const pending = new Map<number, (m: ShellMessage & { type: "result" }) => void>();
+    const listeners = new Set<(theme: Theme) => void>();
+    let nextId = 1;
+    let ui: (UI & { theme: Theme }) | undefined;
+
+    const timer = setTimeout(() => {
+      port1.close();
+      reject(new DeploError("UNAVAILABLE", "Deplo did not answer the page"));
+    }, CONNECT_TIMEOUT_MS);
+
+    port1.onmessage = ({ data }: MessageEvent<ShellMessage>) => {
+      if (data.type === "result") pending.get(data.id)?.(data);
+      else if (data.type === "theme" && ui) {
+        ui.theme = data.theme;
+        applyTheme(data.theme);
+        for (const l of listeners) l(data.theme);
+      } else if (data.type === "init" && !ui) {
+        clearTimeout(timer);
+        if (data.v !== PROTOCOL_VERSION) {
+          port1.close();
+          reject(new DeploError("UNAVAILABLE", `Deplo speaks page protocol v${data.v}`));
+          return;
+        }
+        applyTheme(data.theme);
+        ui = makeUI(data.lang, data.theme, data.brand, data.messages);
+        resolve(ui);
+      }
+    };
+
+    const makeUI = (
+      lang: string,
+      theme: Theme,
+      brand: Brand,
+      messages: Record<string, string>,
+    ): UI & { theme: Theme } => ({
+      lang,
+      theme,
+      brand,
+      t: (key, vars = {}) =>
+        (messages[key] ?? key).replace(/\{(\w+)\}/g, (all, name: string) =>
+          name in vars ? String(vars[name]) : all,
+        ),
+      call: <T>(fn: string, input: unknown = {}) =>
+        new Promise<T>((done, fail) => {
+          const id = nextId++;
+          const timeout = setTimeout(() => {
+            pending.delete(id);
+            fail(new DeploError("TIMEOUT", `${fn} did not answer in time`));
+          }, CALL_TIMEOUT_MS);
+          pending.set(id, (r) => {
+            clearTimeout(timeout);
+            pending.delete(id);
+            if (r.ok) done(r.value as T);
+            else fail(new DeploError(r.error.code, r.error.message));
+          });
+          port1.postMessage({ type: "call", id, fn, input } satisfies CallMessage);
+        }),
+      onTheme: (listener) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    });
+
+    const connect: ConnectMessage = { type: "deplo.connect", v: PROTOCOL_VERSION };
+    // The sandboxed page cannot know Deplo's origin, and the message carries nothing secret.
+    window.parent.postMessage(connect, "*", [port2]);
+  });
+}

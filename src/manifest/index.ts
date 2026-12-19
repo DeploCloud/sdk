@@ -9,5 +9,33 @@ export {
   PARAMETRIZED_PERMISSIONS,
   type ParametrizedPermission,
 } from "./catalog.js";
+export {
+  COLUMN_TYPES,
+  type ColumnType,
+  DB_LIMITS,
+  DB_NAME,
+  type DbColumn,
+  type DbParseResult,
+  type DbSchema,
+  type DbTable,
+  dbSchemaSchema,
+  parseDbSchema,
+  RESERVED_COLUMNS,
+  RESERVED_TABLES,
+} from "./db.js";
+export { type DbSchemaDiff, diffDbSchema } from "./db-diff.js";
 export { type Manifest, manifestSchema, type ParseResult, parseManifest, SLUG } from "./schema.js";
 export { compareSemver, SEMVER } from "./semver.js";
+export {
+  STORAGE_CALLS,
+  STORAGE_LIMITS,
+  type StorageCall,
+  type StorageDeleteInput,
+  type StorageInput,
+  type StorageInsertInput,
+  type StorageReadInput,
+  type StorageSelectInput,
+  type StorageUpdateInput,
+  type StorageWriteInput,
+  storageInputs,
+} from "./storage.js";

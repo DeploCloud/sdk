@@ -391,6 +391,7 @@ export const variants: Variant[] = [
       delete (m as Partial<Manifest>).worker;
     },
   },
+  ...dbVariants(),
   {
     name: "a declared file that is not in the package",
     check: "manifest",
@@ -418,7 +419,7 @@ const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.m
 
 /** Every refusal message in schema.ts and in check.ts's Failures, with the check that gives it. */
 export function refusalRules(): { check: CheckName; text: string; pattern: RegExp }[] {
-  const schema = literals(source("manifest/schema.ts"))
+  const schema = [...literals(source("manifest/schema.ts")), ...literals(source("manifest/db.ts"))]
     .filter(isMessage)
     .map((text) => ({ check: "manifest" as CheckName, text }));
   const check = source("package/check.ts")
@@ -429,4 +430,83 @@ export function refusalRules(): { check: CheckName; text: string; pattern: RegEx
       return rest.filter(isMessage).map((text) => ({ check: name as CheckName, text }));
     });
   return [...schema, ...check].map((r) => ({ ...r, pattern: pattern(r.text) }));
+}
+
+/** A db/schema.json broken one way, refused in check 5 with the reason in its message. */
+function db(name: string, reason: RegExp, change: (s: DbSchemaJson) => void): Variant {
+  return {
+    name: `db/schema.json with ${name}`,
+    check: "manifest",
+    reason,
+    files: (f) => {
+      const s = JSON.parse(new TextDecoder().decode(f.get("db/schema.json")));
+      change(s);
+      f.set("db/schema.json", enc(JSON.stringify(s)));
+    },
+  };
+}
+
+type DbSchemaJson = { tables: Record<string, Record<string, unknown>> } & Record<string, unknown>;
+const probes = (s: DbSchemaJson) =>
+  s.tables.probes as { columns: Record<string, Record<string, unknown>> } & Record<string, unknown>;
+
+function dbVariants(): Variant[] {
+  const many = <T>(n: number, make: (i: number) => [string, T]) =>
+    Object.fromEntries(Array.from({ length: n }, (_, i) => make(i)));
+  return [
+    {
+      name: "db/schema.json that is not JSON",
+      check: "manifest",
+      reason: /db\/schema.json is not valid UTF-8 JSON/,
+      files: (f) => f.set("db/schema.json", enc("{")),
+    },
+    db(
+      "a jsonb column",
+      /db\/schema.json: tables.probes.columns.note.type: Invalid option/,
+      (s) => {
+        probes(s).columns.note = { type: "jsonb" };
+      },
+    ),
+    db("the reserved kv table", /"kv" is reserved for Deplo/, (s) => {
+      s.tables.kv = s.tables.probes as Record<string, unknown>;
+    }),
+    db("a bad table name", /must match \^\[a-z\]/, (s) => {
+      s.tables.Probes = s.tables.probes as Record<string, unknown>;
+    }),
+    db("a system column", /"xmin" is a Postgres system column/, (s) => {
+      probes(s).columns.xmin = { type: "integer" };
+    }),
+    db("a default of the wrong type", /default is not a literal of the column type/, (s) => {
+      probes(s).columns.attempts = { type: "integer", default: "one" };
+    }),
+    db("a primary key on a missing column", /"uid" is not a column/, (s) => {
+      probes(s).primaryKey = ["uid"];
+    }),
+    db("a column listed twice in the primary key", /"id" is listed twice/, (s) => {
+      probes(s).primaryKey = ["id", "id"];
+    }),
+    db("a nullable primary key", /primary key column "note" cannot be nullable/, (s) => {
+      probes(s).primaryKey = ["note"];
+    }),
+    db("the same index twice", /the same index is declared twice/, (s) => {
+      probes(s).indexes = [["created_at"], ["created_at"]];
+    }),
+    db("a table without columns", /needs at least one column/, (s) => {
+      probes(s).columns = {};
+    }),
+    db("too many columns", /at most 64 columns/, (s) => {
+      probes(s).columns = many(65, (i) => [`c${i}`, { type: "text", nullable: true }]);
+      probes(s).columns.id = { type: "text" };
+    }),
+    db("too many tables", /at most 32 tables/, (s) => {
+      s.tables = many(33, (i) => [`t${i}`, probes(s)]);
+    }),
+    db("too many indexes", /tables.probes.indexes: Too big/, (s) => {
+      const cols = ["id", "attempts", "bytes", "ok", "score", "note", "created_at"];
+      probes(s).indexes = [...cols.map((c) => [c]), ["id", "ok"], ["ok", "id"]];
+    }),
+    db("an unknown field", /Unrecognized key: "views"/, (s) => {
+      s.views = {};
+    }),
+  ];
 }

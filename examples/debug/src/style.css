@@ -1,8 +1,10 @@
+/* Every color and the radius come from the theme the Shell sends, so dark mode follows Deplo. */
 body {
   margin: 0;
   padding: 24px;
-  font-family: var(--font-sans, system-ui, sans-serif);
+  font-family: system-ui, sans-serif;
   font-size: 14px;
+  line-height: 1.5;
   background: var(--background);
   color: var(--foreground);
 }
@@ -10,6 +12,7 @@ body {
 h1 {
   margin: 0 0 4px;
   font-size: 20px;
+  line-height: 1.3;
 }
 
 p {
@@ -24,6 +27,7 @@ p {
 
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 16px;
 }
@@ -45,9 +49,41 @@ button.primary {
   color: var(--primary-foreground);
 }
 
+button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
 button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+.status {
+  color: var(--muted-foreground);
+}
+
+.status:empty {
+  display: none;
+}
+
+.status.failed {
+  color: var(--destructive);
+}
+
+.empty {
+  max-width: none;
+  margin: 0;
+  padding: 32px 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+/* On a narrow screen the table scrolls inside its own box, never the page. */
+.table-scroll {
+  overflow-x: auto;
 }
 
 table {
@@ -78,13 +114,15 @@ td:last-child {
   padding-right: 0;
 }
 
+/* Action and Result shrink to their content; Detail takes the rest. */
 th:not(:last-child),
 td:not(:last-child) {
+  width: 1%;
   white-space: nowrap;
 }
 
 code {
-  font-family: var(--font-mono, ui-monospace, monospace);
+  font-family: ui-monospace, monospace;
   font-size: 12px;
 }
 
@@ -103,4 +141,10 @@ code {
 
 .error {
   color: var(--destructive);
+}
+
+@media (max-width: 480px) {
+  body {
+    padding: 16px;
+  }
 }

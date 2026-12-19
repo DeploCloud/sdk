@@ -1,7 +1,7 @@
 {
   "name": "@deplocloud/sdk",
   "version": "0.4.0",
-  "description": "Build and check extensions for Deplo: manifest schema, .depx install checks and the deplo-ext CLI.",
+  "description": "Build and check extensions for Deplo: manifest and storage schemas, the page API, .depx install checks and the deplo-ext CLI.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -22,6 +22,11 @@
       "types": "./dist/package/index.d.ts",
       "import": "./dist/package/index.js",
       "default": "./dist/package/index.js"
+    },
+    "./ui": {
+      "types": "./dist/ui/index.d.ts",
+      "import": "./dist/ui/index.js",
+      "default": "./dist/ui/index.js"
     }
   },
   "files": [

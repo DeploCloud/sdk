@@ -1,4 +1,5 @@
 import { createHash, createPublicKey, type KeyObject, verify } from "node:crypto";
+import { parseDbSchema } from "../manifest/db.js";
 import { type Manifest, parseManifest } from "../manifest/schema.js";
 import { compareSemver, SEMVER } from "../manifest/semver.js";
 import { type CheckName, Failure } from "./failure.js";
@@ -207,5 +208,20 @@ function checkManifest(files: Map<string, Uint8Array>, deploVersion: string | nu
   for (const path of [m.ui?.entry, m.ui?.styles, m.ui?.icon, m.worker?.entry])
     if (path && !files.has(path))
       throw new Failure("manifest", `"${path}" is declared but not in the package`);
+  checkDbSchema(files);
   return m;
+}
+
+/** Part of check 5: db/schema.json, when present, is a valid storage schema. */
+function checkDbSchema(files: Map<string, Uint8Array>): void {
+  const raw = files.get("db/schema.json");
+  if (!raw) return;
+  let json: unknown;
+  try {
+    json = JSON.parse(utf8.decode(raw));
+  } catch {
+    throw new Failure("manifest", "db/schema.json is not valid UTF-8 JSON");
+  }
+  const parsed = parseDbSchema(json);
+  if (!parsed.ok) throw new Failure("manifest", `db/schema.json: ${parsed.errors.join("; ")}`);
 }

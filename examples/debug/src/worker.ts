@@ -30,6 +30,8 @@ const reason = (e: unknown) => {
 // Every key this extension writes to its own storage.
 const REPORT = "report";
 const LAST_RUN = "lastRun";
+// The one table of db/schema.json.
+const PROBES = "probes";
 
 async function suite(trigger: string): Promise<Report> {
   const checks: Check[] = [];
@@ -156,12 +158,30 @@ async function suite(trigger: string): Promise<Report> {
   await step("settings.read", {});
   await step("storage.write", { key: "probe", value: tag });
   await step("storage.read", { key: "probe" });
+  const probe = { table: PROBES, where: { id: tag } };
+  await step("storage.insert", {
+    table: PROBES,
+    rows: [{ id: tag, attempts: 1, bytes: 0, ok: false, score: 0.5, note: null }],
+  });
+  await step("storage.select", {
+    table: PROBES,
+    where: { id: tag, attempts: { gte: 1 } },
+    orderBy: [{ column: "created_at", direction: "desc" }],
+    limit: 1,
+  });
+  await step("storage.update", { ...probe, set: { ok: true, attempts: 2 } });
+  await step("storage.delete", probe);
   await step("net.fetch", { url: "https://example.com/", method: "GET" });
   await step("net.fetch.configurable", { setting: "webhookTarget", method: "POST", body: tag });
   await step("ui.toast", { message: "Debug suite finished" });
 
   const report = { trigger, startedAt, finishedAt: new Date().toISOString(), checks };
-  await call("storage.write", { key: REPORT, value: report });
+  // A report that cannot be saved is still returned, with the failure in it.
+  try {
+    await call("storage.write", { key: REPORT, value: report });
+  } catch (e) {
+    checks.push({ action: "storage.write", ok: false, error: `saving the report: ${reason(e)}` });
+  }
   return report;
 }
 
