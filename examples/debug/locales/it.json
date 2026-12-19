@@ -1,0 +1,11 @@
+{
+  "name": "Debug",
+  "description": "Chiama ogni azione che Deplo offre a un'estensione, sulle risorse che crea e cancella, e riporta cosa è passato.",
+  "permissions.ext.debug.inspect_app": "Ispezionare un'App",
+  "permissions.ext.debug.read_report": "Leggere il report di debug",
+  "permissions.ext.debug.run_suite": "Eseguire la suite di debug",
+  "pages./.title": "Debug",
+  "settings.greeting.label": "Saluto mostrato nel report",
+  "settings.apiToken.label": "Token inviato alla destinazione configurabile",
+  "settings.webhookTarget.label": "Dove la suite invia il suo report"
+}

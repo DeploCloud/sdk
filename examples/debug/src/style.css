@@ -1,0 +1,106 @@
+body {
+  margin: 0;
+  padding: 24px;
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 14px;
+  background: var(--background);
+  color: var(--foreground);
+}
+
+h1 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+
+p {
+  margin: 0 0 16px;
+  max-width: 60ch;
+  text-wrap: balance;
+}
+
+.muted {
+  color: var(--muted-foreground);
+}
+
+.toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+button {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--foreground);
+  font: inherit;
+  cursor: pointer;
+}
+
+button.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+th:first-child,
+td:first-child {
+  padding-left: 0;
+}
+
+th:last-child,
+td:last-child {
+  padding-right: 0;
+}
+
+th:not(:last-child),
+td:not(:last-child) {
+  white-space: nowrap;
+}
+
+code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+
+.detail {
+  overflow-wrap: anywhere;
+}
+
+.ok,
+.error {
+  font-weight: 600;
+}
+
+.ok {
+  color: var(--success);
+}
+
+.error {
+  color: var(--destructive);
+}

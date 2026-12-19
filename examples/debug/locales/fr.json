@@ -1,0 +1,11 @@
+{
+  "name": "Debug",
+  "description": "Appelle chaque action que Deplo offre à une extension, sur les ressources qu'elle crée et supprime, et indique ce qui est passé.",
+  "permissions.ext.debug.inspect_app": "Inspecter une App",
+  "permissions.ext.debug.read_report": "Lire le rapport de débogage",
+  "permissions.ext.debug.run_suite": "Lancer la suite de débogage",
+  "pages./.title": "Debug",
+  "settings.greeting.label": "Message d'accueil affiché dans le rapport",
+  "settings.apiToken.label": "Jeton envoyé à la destination configurable",
+  "settings.webhookTarget.label": "Où la suite envoie son rapport"
+}
