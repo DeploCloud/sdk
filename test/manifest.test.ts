@@ -86,6 +86,63 @@ describe("writeInputs", () => {
       expect(ok(a, { appId: "prj_1" })).toBe(true);
     expect(ok("apps.restart", { appId: "prj_1", force: true })).toBe(false);
   });
+
+  test("the rest of the app opens no more than its permission says", () => {
+    const appId = "prj_1";
+    expect(ok("domains.write", { op: "add", appId, name: "a.example.com", port: 80 })).toBe(true);
+    expect(ok("domains.write", { op: "add", appId, name: "a.example.com", tunnel: true })).toBe(
+      false,
+    );
+    expect(ok("domains.write", { op: "update", id: "dom_1", securityHeaders: false })).toBe(true);
+    expect(ok("domains.write", { op: "update", id: "dom_1" })).toBe(false);
+    expect(ok("domains.write", { op: "update", id: "dom_1", middlewares: ["x"] })).toBe(false);
+    expect(ok("domains.write", { op: "verify", id: "dom_1" })).toBe(true);
+    expect(ok("domains.write", { op: "primary", id: "dom_1" })).toBe(true);
+    expect(ok("domains.delete", { id: "dom_1" })).toBe(true);
+
+    expect(ok("apps.env.write", { op: "set", appId, key: "K", value: "v" })).toBe(true);
+    expect(ok("apps.env.write", { op: "set", appId, key: "K", value: "v", targets: [] })).toBe(
+      false,
+    );
+    expect(ok("apps.env.write", { op: "note", id: "env_1" })).toBe(true);
+    expect(ok("apps.env.write", { op: "import", appId, blob: "A=1" })).toBe(true);
+    expect(ok("apps.env.write", { op: "reveal", appId })).toBe(false);
+    expect(ok("apps.env.delete", { id: "env_1" })).toBe(true);
+    expect(ok("apps.env.delete", { appId, key: "K" })).toBe(false);
+
+    const login = { appId, username: "u", password: "p" };
+    expect(ok("apps.basic_auth.write", { op: "add", ...login })).toBe(true);
+    expect(ok("apps.basic_auth.write", { op: "update", id: "bau_1", password: "p" })).toBe(true);
+    expect(ok("apps.basic_auth.write", { op: "remove", id: "bau_1" })).toBe(true);
+    expect(ok("apps.basic_auth.write", { op: "reveal", id: "bau_1" })).toBe(false);
+
+    const job = { appId, name: "n", command: "true", schedule: "0 0 * * *" };
+    expect(ok("apps.crons.manage", { op: "create", ...job })).toBe(true);
+    expect(ok("apps.crons.manage", { op: "create", ...job, kind: "database" })).toBe(false);
+    expect(ok("apps.crons.manage", { op: "update", id: "cron_1", enabled: false })).toBe(true);
+    expect(ok("apps.crons.manage", { op: "update", id: "cron_1" })).toBe(false);
+    for (const op of ["delete", "run", "cancel"])
+      expect(ok("apps.crons.manage", { op, id: "cron_1" })).toBe(true);
+    expect(ok("apps.crons.manage", { op: "switch", appId, enabled: true })).toBe(true);
+
+    expect(ok("apps.previews.manage", { op: "settings", appId, enabled: false })).toBe(true);
+    expect(ok("apps.previews.manage", { op: "settings", appId })).toBe(false);
+    expect(ok("apps.previews.manage", { op: "deploy", appId, prNumber: 7 })).toBe(true);
+    for (const op of ["redeploy", "approve", "destroy"])
+      expect(ok("apps.previews.manage", { op, id: "prv_1" })).toBe(true);
+    expect(ok("apps.previews.manage", { op: "env", appId, key: "K" })).toBe(false);
+
+    expect(ok("apps.security.ignore", { op: "ignore", appId, vulnIds: ["CVE-1"], days: 30 })).toBe(
+      true,
+    );
+    expect(ok("apps.security.ignore", { op: "ignore", appId, vulnIds: ["CVE-1"], days: 7 })).toBe(
+      false,
+    );
+    expect(ok("apps.security.ignore", { op: "unignore", appId, vulnIds: ["CVE-1"] })).toBe(true);
+    expect(
+      ok("apps.security.ignore", { op: "ignore", databaseId: "db_1", vulnIds: ["CVE-1"] }),
+    ).toBe(false);
+  });
 });
 
 describe("parseManifest", () => {

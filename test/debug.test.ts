@@ -65,7 +65,7 @@ const READS = new Set([
 ]);
 
 /** A fake __deplo: creations answer "own-N", reads answer someone else's resources. */
-function fakeDeplo(refuse = (_: string) => false) {
+function fakeDeplo(refuse = (_: string) => false, status = "running") {
   const calls: Call[] = [];
   const storage = new Map<string, unknown>();
   let n = 0;
@@ -76,9 +76,10 @@ function fakeDeplo(refuse = (_: string) => false) {
       if (action === "storage.write") return void storage.set(i.key as string, i.value);
       if (action === "storage.read") return storage.get(i.key as string) ?? null;
       if (refuse(action)) throw Object.assign(new Error("refused"), { code: "FORBIDDEN" });
+      if (action === "apps.read") return { id: i.appId, status };
       if (READS.has(action)) return [{ id: "foreign-1", name: "not-ours" }];
       const own = `own-${++n}`;
-      return { id: own, deploymentId: own };
+      return { id: own, deploymentId: own, runId: own };
     },
   };
   return { calls, storage };
@@ -180,6 +181,34 @@ describe("the debug extension", () => {
       error: "FORBIDDEN: refused",
     });
     for (const { input } of calls) expect(Object.values(input)).not.toContain(undefined);
+  });
+
+  test("a deploy that never runs ends the wait inside the run's limits", async () => {
+    const { calls } = fakeDeplo(() => false, "deploying");
+    const report = await (await worker()).functions["debug.run"]();
+    const wait = report.checks.filter((c) => c.action === "apps.read").at(-1);
+    expect(wait).toMatchObject({
+      state: "skipped",
+      error: expect.stringMatching(/^still deploying/),
+    });
+    expect(calls.length).toBeLessThanOrEqual(100);
+  });
+
+  test("a rollback Deplo refuses on an image app is the expected result", async () => {
+    globalThis.__deplo = {
+      async call(action) {
+        if (action === "apps.rollback")
+          throw Object.assign(new Error("nothing to roll back to"), { code: "BAD_INPUT" });
+        if (action === "apps.read") return { status: "running" };
+        return action === "storage.read" ? null : { id: "own-1", deploymentId: "own-1" };
+      },
+    };
+    const report = await (await worker()).functions["debug.run"]();
+    expect(report.checks.find((c) => c.action === "apps.rollback")).toEqual({
+      action: "apps.rollback",
+      state: "ok",
+      value: "expected refusal: BAD_INPUT: nothing to roll back to",
+    });
   });
 
   test("an action Deplo does not run yet is unavailable, not an error", async () => {

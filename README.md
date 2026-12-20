@@ -169,10 +169,30 @@ Every write may also name `teamId`; otherwise it lands in the team of the click.
 | `apps.deploy.cancel` | `{ id }` (a deployment) or `{ appId }` (every one in flight) | `null` |
 | `apps.rollback` | `{ deploymentId }` | `{ accepted: true, deploymentId }`, the new one |
 | `apps.start`, `apps.stop`, `apps.restart` | `{ appId }` | `{ accepted: true }` |
+| `domains.write` | `{ op: "add", appId, name, service?, port?, certProvider?, securityHeaders?, corsOrigins?, pathPrefix?, stripPrefix? }` | `Domain` |
+| | `{ op: "update", id, name?, service?, port?, certProvider?, securityHeaders?, corsOrigins? }`, `{ op: "verify", id }`, `{ op: "primary", id }` | `null` |
+| `domains.delete` | `{ id }` | `null` |
+| `apps.env.write` | `{ op: "set", appId, key, value, secret?, note? }`, a secret unless `secret: false` | `EnvVar`, value `null` for a secret |
+| | `{ op: "note", id, note? }` | `null` |
+| | `{ op: "import", appId, blob }`, `.env` text | `{ added, skippedSecrets }` |
+| `apps.env.delete` | `{ id }`, the id of `apps.env.read` | `null` |
+| `apps.basic_auth.write` | `{ op: "add", appId, username, password }` | `BasicAuthUser`, never the password |
+| | `{ op: "update", id, password }`, `{ op: "remove", id }` | `null` |
+| `apps.crons.manage` | `{ op: "create", appId, name, command, schedule, ... }` | `CronJob` |
+| | `{ op: "run", id }` | `{ accepted: true, runId }` |
+| | `{ op: "update", id, ... }`, `{ op: "delete", id }`, `{ op: "cancel", id }` (a run), `{ op: "switch", appId, enabled }` | `null` |
+| `apps.previews.manage` | `{ op: "settings", appId, enabled?, autoDeploy?, ... }`, `{ op: "destroy", id }` | `null` |
+| | `{ op: "deploy", appId, prNumber }`, `{ op: "redeploy", id }`, `{ op: "approve", id }` | `{ accepted: true, previewId }` |
+| `apps.security.ignore` | `{ op: "ignore", appId, vulnIds, reason?, days? }`, `{ op: "unignore", appId, vulnIds }` | `null` |
 
 A long action resolves as soon as it starts: follow it with `apps.read`. `apps.redeploy` rebuilds
 from scratch (`rebuild_app`). `apps.configure` leaves out what reaches past `configure_apps`: the
 console switch, the deploy hook and compose flags.
+
+Group 3 leaves out what needs another capability or resource: a database's crons and security
+updates, preview-only variables (`manage_env`), and the domain fields the MCP tools do not offer.
+`secrets.reveal`, `apps.console` and `monitoring.manage` are not typed yet: Deplo answers
+`UNAVAILABLE`.
 
 ## Example
 
