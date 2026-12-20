@@ -161,6 +161,18 @@ Every write may also name `teamId`; otherwise it lands in the team of the click.
 | `environments.manage` | `{ op: "create", projectId, name }` | `Environment` |
 | | `{ op: "update", id, name?, makeDefault?, branch? }` | `null` |
 | | `{ op: "delete", id }` | `null` |
+| `apps.create` | `{ name, source, repoUrl?, repo?, branch?, installationId?, connectionId?, dockerImage?, serverId?, projectId?, environmentId?, folderId?, autoDeploy? }`, `source` is `GIT`, `GITHUB` or `DOCKER_IMAGE` | `App`, not deployed |
+| `apps.configure` | `{ appId, name?, build?, resources?, autoDeploy?, framework?, healthCheck?, restartWhenUnresponsive?, replicas?, stickySessions?, rollbackKeep?, buildServerId?, buildFallback? }` | `null` |
+| `apps.move` | `{ appId, folderId? \| projectId? \| environmentId? }`, none is the top level | `null` |
+| `apps.delete` | `{ appId }` | `null` |
+| `apps.deploy`, `apps.redeploy` | `{ appId }` | `{ accepted: true, deploymentId }` |
+| `apps.deploy.cancel` | `{ id }` (a deployment) or `{ appId }` (every one in flight) | `null` |
+| `apps.rollback` | `{ deploymentId }` | `{ accepted: true, deploymentId }`, the new one |
+| `apps.start`, `apps.stop`, `apps.restart` | `{ appId }` | `{ accepted: true }` |
+
+A long action resolves as soon as it starts: follow it with `apps.read`. `apps.redeploy` rebuilds
+from scratch (`rebuild_app`). `apps.configure` leaves out what reaches past `configure_apps`: the
+console switch, the deploy hook and compose flags.
 
 ## Example
 

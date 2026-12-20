@@ -123,27 +123,29 @@ async function suite(trigger: string): Promise<Report> {
   await keep(`${tag}-env`, "environments.manage", envDelete);
   await write("environments.manage", env && { op: "update", id: env.id, branch: "debug" });
 
-  // shortcut: input not in the v1 contract yet, align when it is
-  const app = await step(
+  // App lifecycle: an image, deployed and driven through every state, deleted at the end.
+  const app = await write(
     "apps.create",
     env && {
       name: `${tag}-app`,
+      source: "DOCKER_IMAGE",
+      dockerImage: "nginx:alpine",
       environmentId: env.id,
-      source: { type: "image", image: "nginx:alpine" },
     },
   );
   const appId = app && { appId: app.id };
   await keep(`${tag}-app`, "apps.delete", appId);
   await step("apps.read", appId); // v1 §4
-  await step("apps.configure", appId && { ...appId, autoDeploy: false });
-  await step("apps.move", appId && folder && { ...appId, folderId: folder.id });
-  const first = await step("apps.deploy", appId);
-  const second = await step("apps.redeploy", appId);
-  await step("apps.deploy.cancel", appId && second && { ...appId, deploymentId: second.id });
-  await step("apps.rollback", appId && first && { ...appId, deploymentId: first.id });
-  await step("apps.stop", appId);
-  await step("apps.start", appId);
-  await step("apps.restart", appId); // v1 §4
+  await write("apps.configure", appId && { ...appId, autoDeploy: false });
+  await write("apps.move", appId && folder && { ...appId, folderId: folder.id });
+  const first = await write("apps.deploy", appId);
+  const second = await write("apps.redeploy", appId);
+  await write("apps.deploy.cancel", second && { id: second.deploymentId });
+  // Deplo rolls back only an app it builds: an image app answers BAD_INPUT.
+  await write("apps.rollback", first && { deploymentId: first.deploymentId });
+  await write("apps.stop", appId);
+  await write("apps.start", appId);
+  await write("apps.restart", appId); // v1 §4
   await step("logs.read", appId && { ...appId, lines: 50 }); // v1 §4
   await step("metrics.read", appId);
   await step("monitoring.manage", appId && { ...appId, enabled: true });

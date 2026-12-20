@@ -77,7 +77,8 @@ function fakeDeplo(refuse = (_: string) => false) {
       if (action === "storage.read") return storage.get(i.key as string) ?? null;
       if (refuse(action)) throw Object.assign(new Error("refused"), { code: "FORBIDDEN" });
       if (READS.has(action)) return [{ id: "foreign-1", name: "not-ours" }];
-      return { id: `own-${++n}` };
+      const own = `own-${++n}`;
+      return { id: own, deploymentId: own };
     },
   };
   return { calls, storage };

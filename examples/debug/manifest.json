@@ -3,7 +3,7 @@
   "slug": "debug",
   "name": "Debug",
   "description": "Calls every action Deplo offers an extension, on resources it creates and deletes, and reports what passed.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": {
     "name": "DeploCloud",
     "url": "https://deplo.build"

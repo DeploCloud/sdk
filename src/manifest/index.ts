@@ -51,6 +51,9 @@ export {
   storageInputs,
 } from "./storage.js";
 export {
+  type Accepted,
+  type AcceptedDeployment,
+  type App,
   type Environment,
   type Folder,
   type Project,
