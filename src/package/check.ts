@@ -31,7 +31,7 @@ export type CheckResult =
     }
   | { ok: false; check: CheckName; message: string };
 
-/** Deplo's install checks 1 to 5 on a .depx, in order; the first failure stops. */
+/** Deplo's install checks 1 to 6 on a .depx, in order; the first failure stops. */
 export function checkPackage(zip: Uint8Array, options: CheckOptions): CheckResult {
   if (options.deploVersion !== null && !SEMVER.test(options.deploVersion))
     throw new TypeError(`deploVersion "${options.deploVersion}" is not a semver version`);
@@ -48,6 +48,7 @@ export function checkPackage(zip: Uint8Array, options: CheckOptions): CheckResul
     checkChecksums(files);
     const verified = checkSignature(files, key);
     const manifest = checkManifest(files, options.deploVersion);
+    checkStatic(files);
     return { ok: true, manifest, verified, files: [...files.keys()].sort(), contents: files };
   } catch (e) {
     if (e instanceof Failure) return { ok: false, check: e.check, message: e.message };
@@ -265,4 +266,132 @@ function checkDbSchema(files: Map<string, Uint8Array>): void {
   }
   const parsed = parseDbSchema(json);
   if (!parsed.ok) throw new Failure("manifest", `db/schema.json: ${parsed.errors.join("; ")}`);
+}
+
+const STATIC_TYPES = "a PNG, WebP, JPEG, SVG, WOFF2 or JSON file";
+const startsWith = (b: Uint8Array, sig: string | number[], at = 0) =>
+  [...(typeof sig === "string" ? Buffer.from(sig, "latin1") : sig)].every(
+    (x, i) => b[at + i] === x,
+  );
+const isJson = (b: Uint8Array) => {
+  try {
+    JSON.parse(utf8.decode(b));
+    return true;
+  } catch {
+    return false;
+  }
+};
+const MAGIC: Record<string, [string, (b: Uint8Array) => boolean]> = {
+  png: ["PNG", (b) => startsWith(b, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])],
+  jpg: ["JPEG", (b) => startsWith(b, [0xff, 0xd8, 0xff])],
+  jpeg: ["JPEG", (b) => startsWith(b, [0xff, 0xd8, 0xff])],
+  webp: ["WebP", (b) => startsWith(b, "RIFF") && startsWith(b, "WEBP", 8)],
+  woff2: ["WOFF2", (b) => startsWith(b, "wOF2")],
+  json: ["JSON", isJson],
+  svg: ["SVG", (b) => svgText(b) !== null],
+};
+
+/** Check 6: static/ holds only the seven types, each file's bytes match its name, no active SVG. */
+function checkStatic(files: Map<string, Uint8Array>): void {
+  for (const [name, bytes] of files) {
+    if (!name.startsWith("static/")) continue;
+    const base = name.slice(name.lastIndexOf("/") + 1);
+    const dot = base.lastIndexOf(".");
+    const magic = dot > 0 ? MAGIC[base.slice(dot + 1).toLowerCase()] : undefined;
+    if (!magic) throw new Failure("static", `"${name}" is not ${STATIC_TYPES}`);
+    const [type, matches] = magic;
+    if (!matches(bytes))
+      throw new Failure(
+        "static",
+        `"${name}" is not really ${type}: its content does not match its name`,
+      );
+    const active = type === "SVG" && svgActive(svgText(bytes) as string);
+    if (active) throw new Failure("static", `"${name}" is an SVG with ${active}`);
+  }
+}
+
+/** The SVG's text when its root element, after any declaration, comments and doctype, is <svg>. */
+function svgText(b: Uint8Array): string | null {
+  let s: string;
+  try {
+    s = utf8.decode(b).replace(/^\uFEFF/, "");
+  } catch {
+    return null;
+  }
+  let i = 0;
+  for (;;) {
+    while (/\s/.test(s[i] ?? "")) i++;
+    const close = s.startsWith("<?", i)
+      ? "?>"
+      : s.startsWith("<!--", i)
+        ? "-->"
+        : s.slice(i, i + 9).toUpperCase() === "<!DOCTYPE"
+          ? ">"
+          : null;
+    if (!close) break;
+    const end = s.indexOf(close, i + 2);
+    if (end < 0) return null;
+    i = end + close.length;
+  }
+  return /^<svg[\s>/]/i.test(s.slice(i, i + 5)) ? s : null;
+}
+
+// A link may only point inside the file or carry an image inline.
+const external = (target: string) => {
+  const t = target.trim().replace(/^["']/, "").toLowerCase();
+  return !t.startsWith("#") && !t.startsWith("data:image/");
+};
+const space = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r";
+const local = (name: string) => name.slice(name.lastIndexOf(":") + 1).toLowerCase();
+
+/** What makes an SVG active: a script, an event handler, foreignObject or an external link. */
+function svgActive(s: string): string | null {
+  const lower = s.toLowerCase();
+  // Entity and default-attribute declarations could add any of the below out of sight.
+  if (lower.includes("<!entity") || lower.includes("<!attlist"))
+    return "an <!ENTITY> or <!ATTLIST> declaration";
+  if (lower.includes("@import")) return "an external link (@import)";
+  for (let at = lower.indexOf("url("); at >= 0; at = lower.indexOf("url(", at + 4))
+    if (external(s.slice(at + 4, at + 260).split(")")[0] as string))
+      return "an external link (url())";
+  // One linear pass over the tags; attribute values are read whole, so a ">" in one is no end.
+  const name = (at: number) => {
+    let end = at;
+    while (end < s.length && !space(s[end]) && !"/>=<".includes(s[end] as string)) end++;
+    return s.slice(at, end);
+  };
+  for (let i = s.indexOf("<"); i >= 0; i = s.indexOf("<", i)) {
+    const skip = s.startsWith("<!--", i) ? "-->" : s.startsWith("<![CDATA[", i) ? "]]>" : null;
+    if (skip || s[i + 1] === "!" || s[i + 1] === "?") {
+      const end = s.indexOf(skip ?? ">", i);
+      if (end < 0) return null;
+      i = end + 1;
+      continue;
+    }
+    const tag = name(i + 1);
+    i += 1 + tag.length;
+    if (local(tag) === "script") return "a <script>";
+    if (local(tag) === "foreignobject") return "a <foreignObject>";
+    for (;;) {
+      while (space(s[i]) || s[i] === "/") i++;
+      if (i >= s.length || s[i] === ">" || s[i] === "<") break;
+      const attr = name(i) || (s[i] as string);
+      i += attr.length;
+      while (space(s[i])) i++;
+      let value = "";
+      if (s[i] === "=") {
+        i++;
+        while (space(s[i])) i++;
+        const quote = s[i] === '"' || s[i] === "'" ? s[i] : null;
+        let end = quote ? s.indexOf(quote, i + 1) : i;
+        if (end < 0) end = s.length;
+        if (!quote) while (end < s.length && !space(s[end]) && s[end] !== ">") end++;
+        value = s.slice(quote ? i + 1 : i, end);
+        i = quote ? end + 1 : end;
+      }
+      if (local(attr).startsWith("on")) return `an event handler (${attr})`;
+      if (local(attr) === "href" && external(value)) return `an external link (${attr})`;
+    }
+  }
+  return null;
 }

@@ -467,7 +467,83 @@ export const variants: Variant[] = [
     reason: /"static\/icon.svg" is declared but not in the package/,
     files: (f) => f.delete("static/icon.svg"),
   },
+
+  // check.ts 6: static
+  staticFile(
+    "a GIF",
+    "static/logo.gif",
+    "GIF89a",
+    /"static\/logo.gif" is not a PNG, WebP, JPEG, SVG, WOFF2 or JSON file/,
+  ),
+  ...(
+    [
+      ["png", "PNG", "<svg/>"],
+      ["jpg", "JPEG", "\x89PNG"],
+      ["jpeg", "JPEG", "GIF89a"],
+      ["webp", "WebP", "RIFF0000WAVE"],
+      ["woff2", "WOFF2", "wOFF"],
+      ["json", "JSON", "{"],
+      ["svg", "SVG", "<html><svg/></html>"],
+    ] as const
+  ).map(([ext, type, body]) =>
+    staticFile(
+      `a ${type} that is not one`,
+      `static/logo.${ext}`,
+      body,
+      new RegExp(`"static/logo.${ext}" is not really ${type}:`),
+    ),
+  ),
+  ...(
+    [
+      ["a script", "<svg><script>alert(1)</script></svg>", "a <script>"],
+      ["a namespaced script", "<svg><h:script xmlns:h='x'/></svg>", "a <script>"],
+      ["an event handler", "<svg onload='alert(1)'/>", "an event handler \\(onload\\)"],
+      ["foreignObject", "<svg><foreignObject/></svg>", "a <foreignObject>"],
+      [
+        "an external href",
+        "<svg><a href='https://example.org'/></svg>",
+        "an external link \\(href\\)",
+      ],
+      [
+        "an external xlink:href",
+        "<svg><image xlink:href='logo.png'/></svg>",
+        "an external link \\(xlink:href\\)",
+      ],
+      [
+        "an external url()",
+        "<svg style='fill:url(http://x/y)'/>",
+        "an external link \\(url\\(\\)\\)",
+      ],
+      [
+        "an @import",
+        "<svg><style>@import 'x.css';</style></svg>",
+        "an external link \\(@import\\)",
+      ],
+      [
+        "an entity declaration",
+        "<!DOCTYPE svg [<!ENTITY s '><svg>'>]><svg>&s;</svg>",
+        "an <!ENTITY> or <!ATTLIST> declaration",
+      ],
+    ] as const
+  ).map(([name, body, why]) =>
+    staticFile(
+      `an SVG with ${name}`,
+      "static/icon.svg",
+      body,
+      new RegExp(`"static/icon.svg" is an SVG with ${why}`),
+    ),
+  ),
 ];
+
+/** The debug package with one static/ file set to `body`, refused in check 6. */
+function staticFile(name: string, path: string, body: string, reason: RegExp): Variant {
+  return {
+    name,
+    check: "static",
+    reason,
+    files: (f) => f.set(path, enc(body)),
+  };
+}
 
 const literals = (src: string) =>
   [

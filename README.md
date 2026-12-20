@@ -89,6 +89,10 @@ object of strings, at most 512 KB. Its keys translate the manifest (`name`, `des
 `permissions.<user permission>`, `pages.<path>.title`, `settings.<id>.label`) or are free `ui.*`
 texts for the page; `check` refuses any other key, and a key naming nothing in the manifest.
 
+`static/` holds only PNG, WebP, JPEG, SVG, WOFF2 and JSON files, at most 512 KB each, and `check`
+refuses a file whose content is not the type its name says, or an SVG with a `<script>`, an `on*`
+handler, a `<foreignObject>` or a link (`href`, `url()`, `@import`) that leaves the file.
+
 ## Storage: `db/schema.json`
 
 Every extension gets its own Postgres schema with a key-value table, `kv`, and the tables it
