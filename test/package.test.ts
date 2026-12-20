@@ -451,8 +451,27 @@ const u = new URL("//example.org", import.meta.url);`;
   test("eval and new Function are refused wherever they are in the code", () => {
     for (const src of [
       "eval('1')",
-      "globalThis.eval('1')",
+      "(0, eval)('1')",
       "const run = eval; run('1')",
+      "f(eval)",
+      "x = [...eval]",
+      "x = { eval }",
+      "x = { a, eval }",
+      "x = { [eval]: 1 }",
+      "x = { ...eval }",
+      "x = c ? eval : 1",
+      "x = { a: c ? eval : 1 }",
+      "function f() { eval('1') }",
+      "if (a) { eval('1') }",
+      "{ eval('1') }",
+      "a => { eval('1') }",
+      "x = { m() { eval('1') } }",
+      "class A { m() { eval('1') } }",
+      "x++\n{ eval('1') }",
+      "function* g() { yield\n{ eval('1') } }",
+      "label: { eval('1') }",
+      "class A { x = eval }",
+      "class A extends B {}; { eval('1') }",
       `x = \`\${ { a: eval('1') }.a }\``,
       "x = a / 2; eval('1')",
       "x = /'/.test(y); eval('1')",
@@ -463,6 +482,23 @@ const u = new URL("//example.org", import.meta.url);`;
       expect(refusal(src)).toBe('"dist/index.mjs" uses eval');
     for (const src of ["new Function('return 1')", "new /* x */ Function", "new\nFunction()"])
       expect(refusal(src)).toBe('"dist/index.mjs" uses new Function');
+  });
+
+  test("eval as a member name is not the global one and passes", () => {
+    for (const src of [
+      "globalThis.eval('1')",
+      "a?.eval('1')",
+      "a . /* x */ eval",
+      "x = { eval: 1 }",
+      "x = { a: 1, eval: () => 1 }",
+      "x = { eval() { return 1; } }",
+      "x = { async eval() {}, *eval() {}, get eval() { return 1; } }",
+      "f({ eval /* key */ : 1 })",
+      "function f() { return { eval() {} }; }",
+      "class A { eval() {} static eval() {} eval = 1; m() {} eval() {} }",
+      "x = class extends f({}) { eval() {} }",
+    ])
+      expect(checkPackage(withCode(src), opts).ok, src).toBe(true);
   });
 
   test("a static or dynamic import of a remote module is refused", () => {

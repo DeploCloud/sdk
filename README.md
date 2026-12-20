@@ -93,9 +93,10 @@ texts for the page; `check` refuses any other key, and a key naming nothing in t
 refuses a file whose content is not the type its name says, or an SVG with a `<script>`, an `on*`
 handler, a `<foreignObject>` or a link (`href`, `url()`, `@import`) that leaves the file.
 
-The JavaScript in `dist/` and `worker/` (`.js`, `.mjs`, `.cjs`) may not use `eval` or
+The JavaScript in `dist/` and `worker/` (`.js`, `.mjs`, `.cjs`) may not use the global `eval` or
 `new Function`, or import a module from another host (`import`, `export ... from` or `import()`
-with an `http:`, `https:` or `//` address); `check` refuses the package. It is a filter, not the
+with an `http:`, `https:` or `//` address); `check` refuses the package. A member named `eval`
+(`obj.eval`, `{ eval: ... }`, `{ eval() {} }`) passes. It is a filter, not the
 sandbox.
 
 ## Storage: `db/schema.json`
@@ -153,10 +154,10 @@ Every write may also name `teamId`; otherwise it lands in the team of the click.
 | --- | --- | --- |
 | `folders.create` | `{ name, parentId?, color? }` | `Folder` |
 | `folders.organize` | `{ id, name?, color?, parentId? }`, `null` clears color and parent | `null` |
-| `folders.delete` | `{ id, deleteApps? }` | `null` |
+| `folders.delete` | `{ id }` | `null` |
 | `projects.create` | `{ name, color? }` | `Project`, with its environments |
 | `projects.organize` | `{ id, name?, color? }` | `null` |
-| `projects.delete` | `{ id, deleteApps? }` | `null` |
+| `projects.delete` | `{ id }` | `null` |
 | `environments.manage` | `{ op: "create", projectId, name }` | `Environment` |
 | | `{ op: "update", id, name?, makeDefault?, branch? }` | `null` |
 | | `{ op: "delete", id }` | `null` |

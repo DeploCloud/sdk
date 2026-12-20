@@ -42,7 +42,9 @@ describe("writeInputs", () => {
     expect(ok("folders.create", { name: "a", parentId: "fld_1", color: "#fff" })).toBe(true);
     expect(ok("folders.organize", { id: "fld_1", parentId: null })).toBe(true);
     expect(ok("folders.organize", { id: "fld_1" })).toBe(false);
-    expect(ok("folders.delete", { id: "fld_1", deleteApps: true })).toBe(true);
+    expect(ok("folders.delete", { id: "fld_1" })).toBe(true);
+    expect(ok("folders.delete", { id: "fld_1", deleteApps: true })).toBe(false);
+    expect(ok("projects.delete", { id: "prc_1", deleteApps: false })).toBe(false);
     expect(ok("projects.create", { name: "a", extra: 1 })).toBe(false);
     expect(ok("projects.organize", { id: "prc_1", color: null })).toBe(true);
     expect(ok("environments.manage", { op: "create", projectId: "prc_1", name: "qa" })).toBe(true);

@@ -30,16 +30,16 @@ export const writeInputs = {
       (v) => v.name !== undefined || v.color !== undefined || v.parentId !== undefined,
       "give a name, a color or a parentId",
     ),
-  /** delete_folder: its apps move to the top level, or are deleted with deleteApps. */
-  "folders.delete": z.strictObject({ ...team, id, deleteApps: z.boolean().optional() }),
+  /** delete_folder, without its apps: an app is deleted with apps.delete. */
+  "folders.delete": z.strictObject({ ...team, id }),
   /** create_project: resolves to the Project, with the environments Deplo gives it. */
   "projects.create": z.strictObject({ ...team, name, color: color.optional() }),
   /** update_project: rename or recolour (null clears). */
   "projects.organize": z
     .strictObject({ ...team, id, name: name.optional(), color: color.nullable().optional() })
     .refine((v) => v.name !== undefined || v.color !== undefined, "give a name or a color"),
-  /** delete_project: its apps move to the top level, or are deleted with deleteApps. */
-  "projects.delete": z.strictObject({ ...team, id, deleteApps: z.boolean().optional() }),
+  /** delete_project, without its apps: an app is deleted with apps.delete. */
+  "projects.delete": z.strictObject({ ...team, id }),
   /** create_environment, update_environment and delete_environment, chosen by `op`. */
   "environments.manage": z.discriminatedUnion("op", [
     z.strictObject({ op: z.literal("create"), ...team, projectId: id, name }),
