@@ -24,7 +24,18 @@ export {
   RESERVED_TABLES,
 } from "./db.js";
 export { type DbSchemaDiff, diffDbSchema } from "./db-diff.js";
-export { type Manifest, manifestSchema, type ParseResult, parseManifest, SLUG } from "./schema.js";
+export {
+  type ActionEntry,
+  type ActionPermission,
+  type Manifest,
+  manifestSchema,
+  type ParseResult,
+  parseManifest,
+  RESOURCE_KINDS,
+  type ResourceKind,
+  readAction,
+  SLUG,
+} from "./schema.js";
 export { compareSemver, SEMVER } from "./semver.js";
 export {
   STORAGE_CALLS,

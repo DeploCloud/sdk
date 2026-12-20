@@ -129,6 +129,48 @@ export const variants: Variant[] = [
   manifest("a function guarded by nothing real", /neither a declared user permission/, (m) => {
     (m.actions as Record<string, string>)["debug.ping"] = "ext.debug.nothing";
   }),
+  ...(
+    [
+      [
+        "a resource field that is not an identifier",
+        /must be a plain identifier/,
+        { app: "app-id" },
+      ],
+      [
+        "a resource with two kinds",
+        /exactly one of app, database, project/,
+        { app: "appId", project: "projectId" },
+      ],
+      ["a resource of an unknown kind", /Unrecognized key: "server"/, { server: "serverId" }],
+    ] as const
+  ).map(([name, reason, resource]) =>
+    manifest(name, reason, (m) => {
+      (m.actions as Record<string, unknown>)["debug.inspect_app"] = {
+        permission: "ext.debug.inspect_app",
+        resource,
+      };
+    }),
+  ),
+  manifest(
+    "a resource on a Deplo capability",
+    /guarded by a Deplo capability names no resource/,
+    (m) => {
+      (m.actions as Record<string, unknown>)["debug.ping"] = {
+        permission: "view",
+        resource: { app: "appId" },
+      };
+    },
+  ),
+  manifest(
+    "a resource on a team-reach permission",
+    /has reach "team": only reach "resource"/,
+    (m) => {
+      (m.actions as Record<string, unknown>)["debug.report"] = {
+        permission: "ext.debug.read_report",
+        resource: { app: "appId" },
+      };
+    },
+  ),
   // schema.ts: identity and shape
   manifest("deploMax lower than deploMin", /deploMax is lower than deploMin/, (m) => {
     m.compat.deploMax = "0.8.0";

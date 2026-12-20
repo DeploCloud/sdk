@@ -3,7 +3,7 @@
   "slug": "debug",
   "name": "Debug",
   "description": "Calls every action Deplo offers an extension, on resources it creates and deletes, and reports what passed.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": {
     "name": "DeploCloud",
     "url": "https://deplo.build"
@@ -112,7 +112,12 @@
     }
   ],
   "actions": {
-    "debug.inspect_app": "ext.debug.inspect_app",
+    "debug.inspect_app": {
+      "permission": "ext.debug.inspect_app",
+      "resource": {
+        "app": "appId"
+      }
+    },
     "debug.report": "ext.debug.read_report",
     "debug.run": "ext.debug.run_suite",
     "debug.ping": "view"

@@ -62,22 +62,23 @@ function mount(ui: UI) {
     body.append(scroll);
   }
 
-  async function load(fn: string, busy: string) {
+  async function load(fn: string, busy: string, failed: string) {
     run.disabled = refresh.disabled = true;
     say(t(busy));
     try {
       render(await ui.call<Report | null>(fn));
     } catch (e) {
       const code = e instanceof DeploError ? e.code : "INTERNAL";
-      say(t("ui.failed", { reason: t(`ui.errors.${code}`) }), true);
+      say(t(failed, { reason: t(`ui.errors.${code}`) }), true);
     } finally {
       run.disabled = refresh.disabled = false;
     }
   }
 
-  run.onclick = () => load("debug.run", "ui.running");
-  refresh.onclick = () => load("debug.report", "ui.loading");
-  load("debug.report", "ui.loading");
+  const loadReport = () => load("debug.report", "ui.loading", "ui.failed");
+  run.onclick = () => load("debug.run", "ui.running", "ui.runFailed");
+  refresh.onclick = loadReport;
+  loadReport();
 }
 
 // Outside Deplo there are no messages to translate with: the SDK's own reason is all there is.

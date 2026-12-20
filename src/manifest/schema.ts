@@ -15,6 +15,11 @@ const NAME = /^[a-z][a-z0-9_.-]*$/;
 // Five fields and no seconds, so nothing runs more than once a minute.
 const CRON = /^[0-9A-Za-z*,/-]+( [0-9A-Za-z*,/-]+){4}$/;
 const MAX_DESTINATIONS = 5;
+const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+/** What a function's input field can name: the kinds reach "resource" covers. */
+export const RESOURCE_KINDS = ["app", "database", "project"] as const;
+export type ResourceKind = (typeof RESOURCE_KINDS)[number];
 
 const text = z.string().trim().min(1);
 const semver = z.string().regex(SEMVER, "must be MAJOR.MINOR.PATCH[-prerelease]");
@@ -33,6 +38,26 @@ const userPermission = z.strictObject({
   defaults: z.strictObject({ owner: z.boolean(), member: z.boolean(), viewer: z.boolean() }),
 });
 
+const inputField = z.string().regex(IDENTIFIER, "must be a plain identifier");
+const actionEntry = z.union([
+  z.string(),
+  z.strictObject({
+    permission: z.string(),
+    resource: z
+      .strictObject({
+        app: inputField.optional(),
+        database: inputField.optional(),
+        project: inputField.optional(),
+      })
+      .refine(
+        (r) => Object.values(r).filter(Boolean).length === 1,
+        "must name exactly one of app, database, project",
+      )
+      .optional(),
+  }),
+]);
+export type ActionEntry = z.output<typeof actionEntry>;
+
 export const manifestSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
@@ -49,7 +74,7 @@ export const manifestSchema = z
     }),
     permissions: z.array(z.string()),
     user_permissions: z.array(userPermission).optional(),
-    actions: z.record(z.string().regex(/^[a-z0-9][a-z0-9_.-]*$/), z.string()).optional(),
+    actions: z.record(z.string().regex(/^[a-z0-9][a-z0-9_.-]*$/), actionEntry).optional(),
     settings: z
       .record(
         z.string().regex(/^[A-Za-z][A-Za-z0-9_]*$/),
@@ -120,18 +145,27 @@ export const manifestSchema = z
     });
 
     const prefix = `ext.${m.slug}.`;
-    const own = new Set<string>();
+    const own = new Map<string, string>();
     m.user_permissions?.forEach((u, i) => {
       if (!u.name.startsWith(prefix))
         issue(`must start with "${prefix}"`, ["user_permissions", i, "name"]);
       if (own.has(u.name)) issue(`"${u.name}" is declared twice`, ["user_permissions", i, "name"]);
-      own.add(u.name);
+      own.set(u.name, u.reach);
     });
-    for (const [fn, perm] of Object.entries(m.actions ?? {})) {
+    for (const [fn, entry] of Object.entries(m.actions ?? {})) {
+      const { permission: perm, resource } = readAction(entry);
+      const reach = own.get(perm);
       if (isNeverGranted(perm))
         issue(`"${perm}" is never granted to an extension`, ["actions", fn]);
-      else if (!own.has(perm) && !isCapability(perm))
+      else if (!reach && !isCapability(perm))
         issue(`"${perm}" is neither a declared user permission nor a Deplo capability`, [
+          "actions",
+          fn,
+        ]);
+      else if (resource && !reach)
+        issue("a function guarded by a Deplo capability names no resource", ["actions", fn]);
+      else if (resource && reach !== "resource")
+        issue(`"${perm}" has reach "${reach}": only reach "resource" names a resource`, [
           "actions",
           fn,
         ]);
@@ -139,6 +173,21 @@ export const manifestSchema = z
   });
 
 export type Manifest = z.output<typeof manifestSchema>;
+
+export interface ActionPermission {
+  permission: string;
+  resource?: { kind: ResourceKind; field: string };
+}
+
+/** An `actions` entry in one shape, whether it is the bare permission or the object form. */
+export function readAction(entry: ActionEntry): ActionPermission {
+  if (typeof entry === "string") return { permission: entry };
+  const kind = RESOURCE_KINDS.find((k) => entry.resource?.[k]);
+  const field = kind && entry.resource?.[kind];
+  return field
+    ? { permission: entry.permission, resource: { kind, field } }
+    : { permission: entry.permission };
+}
 
 const has = (list: readonly string[], s: string) => list.includes(s);
 const isNeverGranted = (s: string) => has(NEVER_GRANTED, s);

@@ -24,6 +24,7 @@
   "ui.result.ok": "OK",
   "ui.result.error": "ERROR",
   "ui.failed": "No se pudo cargar el informe: {reason}",
+  "ui.runFailed": "No se pudo ejecutar la suite: {reason}",
   "ui.errors.NOT_FOUND": "no se encontró la función.",
   "ui.errors.FORBIDDEN": "no tienes permiso para hacerlo.",
   "ui.errors.BAD_INPUT": "la solicitud no era válida.",

@@ -24,6 +24,7 @@
   "ui.result.ok": "OK",
   "ui.result.error": "ERRO",
   "ui.failed": "Não foi possível carregar o relatório: {reason}",
+  "ui.runFailed": "Não foi possível executar a suíte: {reason}",
   "ui.errors.NOT_FOUND": "a função não foi encontrada.",
   "ui.errors.FORBIDDEN": "você não tem permissão para fazer isso.",
   "ui.errors.BAD_INPUT": "a solicitação não era válida.",
