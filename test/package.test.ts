@@ -341,3 +341,87 @@ describe("locales/", () => {
       });
   });
 });
+
+describe("6. static", () => {
+  const bytes = (...parts: (string | number[])[]) =>
+    new Uint8Array(parts.flatMap((p) => (typeof p === "string" ? [...enc(p)] : p)));
+  const withStatic = (entries: Record<string, Uint8Array | string>) => {
+    const files = exampleFiles();
+    for (const [name, body] of Object.entries(entries))
+      files.set(name, typeof body === "string" ? enc(body) : body);
+    return depx(files);
+  };
+
+  test("the seven types pass when their bytes match their name", () => {
+    const r = checkPackage(
+      withStatic({
+        "static/a.png": bytes([0x89], "PNG\r\n", [0x1a, 0x0a, 0, 0]),
+        "static/b.jpg": bytes([0xff, 0xd8, 0xff, 0xe0]),
+        "static/c.JPEG": bytes([0xff, 0xd8, 0xff, 0xdb]),
+        "static/d.webp": bytes("RIFF", [1, 2, 3, 4], "WEBPVP8 "),
+        "static/e.woff2": bytes("wOF2", [0, 1]),
+        "static/f.json": '{"a":1}',
+        "static/icons/g.svg": "<svg viewBox='0 0 1 1'></svg>",
+      }),
+      opts,
+    );
+    expect(r.ok).toBe(true);
+  });
+
+  test("an SVG may link inside itself, carry an image inline and have a prolog", () => {
+    const svg = `\uFEFF<?xml version="1.0"?>
+<!-- logo -->
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs><linearGradient id="g"/></defs>
+  <title>a > b, not an onload="x"</title>
+  <rect fill="url(#g)" data-note='onclick=" here is text' style="filter: url( '#g' )"/>
+  <use href="#g"/><use xlink:href=" #g"/>
+  <image href="data:image/png;base64,iVBORw0KGgo="/>
+  <style><![CDATA[ rect { fill: url(#g) } ]]></style>
+</svg>`;
+    expect(checkPackage(withStatic({ "static/icon.svg": svg }), opts).ok).toBe(true);
+  });
+
+  test("an SVG link to another file, even in the package, is refused", () => {
+    for (const svg of [
+      "<svg><use href='icons.svg#a'/></svg>",
+      "<svg><a href='javascript:alert(1)'/></svg>",
+      "<svg><a HREF=//example.org/></svg>",
+      "<svg style='background: URL(\"https://example.org/x.png\")'/>",
+    ])
+      expect(failure(withStatic({ "static/icon.svg": svg })).message).toMatch(
+        /is an SVG with an external link/,
+      );
+  });
+
+  test("a > inside an attribute value does not end the tag", () => {
+    expect(
+      failure(withStatic({ "static/icon.svg": "<svg><g title='a > b' onclick='x'/></svg>" }))
+        .message,
+    ).toBe('"static/icon.svg" is an SVG with an event handler (onclick)');
+  });
+
+  test("a tag left open does not hide the next one", () => {
+    expect(
+      failure(withStatic({ "static/icon.svg": "<svg a <script>x</script></svg>" })).message,
+    ).toBe('"static/icon.svg" is an SVG with a <script>');
+  });
+
+  test("hostile input is scanned in linear time", () => {
+    const start = performance.now();
+    for (const svg of [
+      `<svg>${"<!--".repeat(50_000)}`,
+      `<svg ${"a ".repeat(100_000)}/>`,
+      `<svg>${"url(".repeat(50_000)}`,
+      `${"<!--x-->".repeat(50_000)}<svg/>`,
+      `<svg>${"<g a='>".repeat(50_000)}`,
+    ]) {
+      // Random bytes keep the compression ratio under 10:1, so the scan is reached.
+      const noise = bytes([0x89], "PNG\r\n", [0x1a, 0x0a], [...randomBytes(400 * 1024)]);
+      const r = checkPackage(withStatic({ "static/icon.svg": svg, "static/n.png": noise }), opts);
+      expect(r.ok || r.check === "static").toBe(true);
+    }
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
