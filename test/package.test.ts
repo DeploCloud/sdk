@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { generateKeyPairSync, sign } from "node:crypto";
+import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
-import { checkPackage, checksumsFile, signedPayload } from "../src/package/index.js";
+import { checkPackage, checksumsFile, LIMITS, signedPayload } from "../src/package/index.js";
 import { writeZip } from "../src/package/zip.js";
 import { depx, enc, exampleFiles, exampleManifest, patchCentral } from "./fixtures.js";
 
@@ -256,5 +256,88 @@ describe("5. manifest", () => {
 
   test("an invalid deploVersion is a caller error", () => {
     expect(() => checkPackage(depx(), { deploVersion: "latest" })).toThrow(TypeError);
+  });
+});
+
+describe("locales/", () => {
+  const withLocale = (name: string, body: unknown) => {
+    const files = exampleFiles();
+    files.set(name, enc(typeof body === "string" ? body : JSON.stringify(body)));
+    return depx(files);
+  };
+  const it = {
+    name: "Uptime",
+    description: "Controlla che le App rispondano.",
+    "permissions.ext.uptime.add_check": "Aggiungere un controllo",
+    "pages./.title": "Uptime",
+    "settings.slackWebhook.label": "Webhook di Slack",
+    "ui.free.text": "Qualsiasi testo della pagina",
+  };
+
+  test("manifest texts and ui.* keys pass, in each of Deplo's six languages", () => {
+    for (const lang of ["en", "it", "es", "de", "fr", "pt-BR"])
+      expect(checkPackage(withLocale(`locales/${lang}.json`, it), opts).ok).toBe(true);
+  });
+
+  test("a file that is not <lang>.json of a Deplo language is refused", () => {
+    for (const name of [
+      "locales/pt.json",
+      "locales/pt-br.json",
+      "locales/en.txt",
+      "locales/README",
+    ])
+      expect(failure(withLocale(name, {}))).toMatchObject({
+        check: "paths",
+        message: expect.stringContaining(name),
+      });
+  });
+
+  test("a subfolder is refused", () => {
+    expect(failure(withLocale("locales/it/ui.json", {})).check).toBe("paths");
+    expect(failure(withLocale("locales/en.json/it.json", {})).check).toBe("paths");
+  });
+
+  test("a file over the per-file limit is refused", () => {
+    const big = randomBytes(LIMITS.staticFile).toString("base64");
+    expect(failure(withLocale("locales/it.json", { "ui.big": big }))).toMatchObject({
+      check: "size",
+      message: '"locales/it.json" is over 512 KB',
+    });
+  });
+
+  test("invalid JSON or a non-object is refused", () => {
+    expect(failure(withLocale("locales/it.json", "{")).message).toMatch(/locales\/it.json/);
+    expect(failure(withLocale("locales/it.json", ["Uptime"])).message).toBe(
+      "locales/it.json is not a JSON object",
+    );
+  });
+
+  test("a value that is not a string is refused, naming file and key", () => {
+    expect(
+      failure(withLocale("locales/it.json", { ...it, "ui.nested": { a: "b" } })),
+    ).toMatchObject({ check: "manifest", message: 'locales/it.json: "ui.nested" is not a string' });
+    expect(failure(withLocale("locales/de.json", { name: 1 })).message).toBe(
+      'locales/de.json: "name" is not a string',
+    );
+  });
+
+  test("a manifest key naming nothing in the manifest is refused", () => {
+    for (const key of [
+      "settings.missing.label",
+      "pages./missing.title",
+      "permissions.ext.uptime.missing",
+      "permissions.apps.read",
+    ])
+      expect(failure(withLocale("locales/it.json", { ...it, [key]: "x" })).message).toBe(
+        `locales/it.json: "${key}" is not a text of the manifest or a ui.* key`,
+      );
+  });
+
+  test("any other key is refused", () => {
+    for (const key of ["version", "author.name", "title", "ui"])
+      expect(failure(withLocale("locales/fr.json", { [key]: "x" }))).toMatchObject({
+        check: "manifest",
+        message: expect.stringContaining(`"${key}"`),
+      });
   });
 });
