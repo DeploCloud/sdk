@@ -425,3 +425,86 @@ describe("6. static", () => {
     expect(performance.now() - start).toBeLessThan(2000);
   });
 });
+
+describe("7. code", () => {
+  const withCode = (dist: string, worker = "export function check() { return 1; }\n") => {
+    const files = exampleFiles();
+    files.set("dist/index.mjs", enc(dist));
+    files.set("worker/index.mjs", enc(worker));
+    return depx(files);
+  };
+  const refusal = (dist: string) => failure(withCode(dist)).message;
+
+  test("the words only in strings, comments, regexps or longer names pass", () => {
+    const src = `#!/usr/bin/env node eval
+// eval("x"); new Function("y")
+/* import "https://example.org/x.mjs" */
+const evaluate = 'eval(1)', retrieval = "new Function()", t = \`\${evaluate} eval \\\` eval\`;
+const re = /eval|new Function|["'\`]/g, half = evaluate.length / 2 / 1;
+const f = Function.prototype, g = new FunctionWrapper(), h = new $Function();
+export { evaluate as default } from "./chunk.mjs";
+import("./local.mjs"); fetch("https://example.org/data.json");
+const u = new URL("//example.org", import.meta.url);`;
+    expect(checkPackage(withCode(src, src), opts).ok).toBe(true);
+  });
+
+  test("eval and new Function are refused wherever they are in the code", () => {
+    for (const src of [
+      "eval('1')",
+      "globalThis.eval('1')",
+      "const run = eval; run('1')",
+      `x = \`\${ { a: eval('1') }.a }\``,
+      "x = a / 2; eval('1')",
+      "x = /'/.test(y); eval('1')",
+      `x = \`\${\`\${eval}\`}\``,
+      "\\u0065val('1')",
+      "\\u{65}val('1')",
+    ])
+      expect(refusal(src)).toBe('"dist/index.mjs" uses eval');
+    for (const src of ["new Function('return 1')", "new /* x */ Function", "new\nFunction()"])
+      expect(refusal(src)).toBe('"dist/index.mjs" uses new Function');
+  });
+
+  test("a static or dynamic import of a remote module is refused", () => {
+    for (const [src, url] of [
+      ['import x from "https://example.org/x.mjs"', "https://example.org/x.mjs"],
+      ["import'http://example.org/x.mjs'", "http://example.org/x.mjs"],
+      ['export * from "//example.org/x.mjs"', "//example.org/x.mjs"],
+      ['export { a } from"HTTPS://example.org/x.mjs"', "HTTPS://example.org/x.mjs"],
+      [`await import(\`https://\${host}/x.mjs\`)`, "https://"],
+      ['await import( /* x */ " https://example.org/x.mjs")', "https://example.org/x.mjs"],
+    ] as const)
+      expect(refusal(src)).toBe(`"dist/index.mjs" uses a remote import ("${url}")`);
+  });
+
+  test("the worker is checked too, and files that are not JavaScript are not", () => {
+    expect(failure(withCode("", "eval('1')")).message).toBe('"worker/index.mjs" uses eval');
+    const files = exampleFiles();
+    files.set("dist/style.css", enc(".eval { color: red }"));
+    files.set("dist/index.mjs.map", enc('{"names":["eval"]}'));
+    expect(checkPackage(depx(files), opts).ok).toBe(true);
+  });
+
+  test("hostile input is scanned in linear time", () => {
+    const start = performance.now();
+    for (const src of [
+      "`${".repeat(200_000),
+      "/*".repeat(200_000),
+      "/[".repeat(200_000),
+      "'\\".repeat(200_000),
+      "\\u{".repeat(200_000),
+      "import(".repeat(200_000),
+    ]) {
+      const files = exampleFiles();
+      files.set("dist/index.mjs", enc(src));
+      // Random bytes keep the compression ratio under 10:1, so the scan is reached.
+      files.set(
+        "static/n.png",
+        new Uint8Array([0x89, ...enc("PNG\r\n"), 0x1a, 0x0a, ...randomBytes(1024 * 500)]),
+      );
+      const r = checkPackage(depx(files), opts);
+      expect(r.ok || r.check === "code").toBe(true);
+    }
+    expect(performance.now() - start).toBeLessThan(2000);
+  });
+});
