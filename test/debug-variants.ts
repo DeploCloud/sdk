@@ -257,6 +257,16 @@ export const variants: Variant[] = [
     reason: /"static\/noise.png" is over 512 KB/,
     files: (f) => f.set("static/noise.png", randomBytes(600 * 1024)),
   },
+  {
+    name: "a locale over 512 KB",
+    check: "size",
+    reason: /"locales\/it.json" is over 512 KB/,
+    files: (f) =>
+      f.set(
+        "locales/it.json",
+        enc(JSON.stringify({ "ui.big": randomBytes(600 * 1024).toString("hex") })),
+      ),
+  },
 
   // check.ts 2: paths
   {
@@ -290,6 +300,13 @@ export const variants: Variant[] = [
     check: "paths",
     reason: /"notes.txt" is outside the .depx layout/,
     files: (f) => f.set("notes.txt", enc("x")),
+  },
+  {
+    name: "a locale that is not a Deplo language",
+    check: "paths",
+    reason:
+      /"locales\/pt.json" is not locales\/<lang>.json, <lang> one of en, it, es, de, fr, pt-BR/,
+    files: (f) => f.set("locales/pt.json", enc("{}")),
   },
 
   // check.ts 3: checksums
@@ -434,6 +451,16 @@ export const variants: Variant[] = [
     },
   },
   ...dbVariants(),
+  locale("an array", /locales\/it.json is not a JSON object/, () => ["Debug"]),
+  locale("a value that is not a string", /locales\/it.json: "ui.run" is not a string/, (l) => ({
+    ...l,
+    "ui.run": { label: "Esegui" },
+  })),
+  locale(
+    "a key the manifest does not have",
+    /locales\/it.json: "settings.missing.label" is not a text of the manifest or a ui.\* key/,
+    (l) => ({ ...l, "settings.missing.label": "Mancante" }),
+  ),
   {
     name: "a declared file that is not in the package",
     check: "manifest",
@@ -472,6 +499,23 @@ export function refusalRules(): { check: CheckName; text: string; pattern: RegEx
       return rest.filter(isMessage).map((text) => ({ check: name as CheckName, text }));
     });
   return [...schema, ...check].map((r) => ({ ...r, pattern: pattern(r.text) }));
+}
+
+/** The debug package's locales/it.json changed one way, refused in check 5. */
+function locale(
+  name: string,
+  reason: RegExp,
+  change: (l: Record<string, unknown>) => unknown,
+): Variant {
+  return {
+    name: `locales/it.json with ${name}`,
+    check: "manifest",
+    reason,
+    files: (f) => {
+      const l = JSON.parse(new TextDecoder().decode(f.get("locales/it.json")));
+      f.set("locales/it.json", enc(JSON.stringify(change(l))));
+    },
+  };
 }
 
 /** A db/schema.json broken one way, refused in check 5 with the reason in its message. */

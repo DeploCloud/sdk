@@ -84,6 +84,11 @@ ui.onTheme((theme) => console.log(theme.mode));
 The protocol (`PROTOCOL_VERSION`, `ConnectMessage`, `InitMessage`, `CallMessage`, `ResultMessage`,
 `ThemeMessage`) is exported from the same entry, so Deplo's Shell and the page stay in step.
 
+`locales/<lang>.json`, one per Deplo language (`en`, `it`, `es`, `de`, `fr`, `pt-BR`), is a flat
+object of strings, at most 512 KB. Its keys translate the manifest (`name`, `description`,
+`permissions.<user permission>`, `pages.<path>.title`, `settings.<id>.label`) or are free `ui.*`
+texts for the page; `check` refuses any other key, and a key naming nothing in the manifest.
+
 ## Storage: `db/schema.json`
 
 Every extension gets its own Postgres schema with a key-value table, `kv`, and the tables it

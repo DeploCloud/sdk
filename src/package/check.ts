@@ -9,6 +9,8 @@ import { type Entry, inflateEntry, readEntries } from "./zip.js";
 const TOP_FILES = ["manifest.json", "checksums.sha256", "signature.sig"];
 const TOP_DIRS = ["dist", "worker", "static", "locales", "db"];
 const UNHASHED = ["checksums.sha256", "signature.sig"];
+// Deplo's lib/i18n/locales.ts.
+const LOCALES = ["en", "it", "es", "de", "fr", "pt-BR"];
 const MB = (n: number) => `${+(n / 1024 / 1024).toFixed(2)} MB`;
 
 export interface CheckOptions {
@@ -79,7 +81,7 @@ function checkSizes(zip: Uint8Array): Entry[] {
   for (const e of entries) {
     if (e.name === "manifest.json" && e.size > LIMITS.manifest)
       throw new Failure("size", "manifest.json is over 64 KB");
-    if (e.name.startsWith("static/") && e.size > LIMITS.staticFile)
+    if (/^(static|locales)\//.test(e.name) && e.size > LIMITS.staticFile)
       throw new Failure("size", `"${e.name}" is over 512 KB`);
   }
   return all;
@@ -103,6 +105,13 @@ function checkPaths(entries: Entry[]): void {
     const top = parts.length === 1 && !isDir(e) ? TOP_FILES : TOP_DIRS;
     if (!top.includes(parts[0] as string))
       throw new Failure("paths", `"${e.name}" is outside the .depx layout`);
+    const localeFile =
+      !isDir(e) && parts.length === 2 && LOCALES.some((l) => parts[1] === `${l}.json`);
+    if (parts[0] === "locales" && parts.length > 1 && !localeFile)
+      throw new Failure(
+        "paths",
+        `"${e.name}" is not locales/<lang>.json, <lang> one of ${LOCALES.join(", ")}`,
+      );
   }
 }
 
@@ -209,7 +218,39 @@ function checkManifest(files: Map<string, Uint8Array>, deploVersion: string | nu
     if (path && !files.has(path))
       throw new Failure("manifest", `"${path}" is declared but not in the package`);
   checkDbSchema(files);
+  checkLocales(files, m);
   return m;
+}
+
+/** Part of check 5: each locales/<lang>.json is a flat map of manifest texts and free ui.* keys. */
+function checkLocales(files: Map<string, Uint8Array>, m: Manifest): void {
+  const keys = new Set([
+    "name",
+    "description",
+    ...(m.user_permissions ?? []).map((u) => `permissions.${u.name}`),
+    ...(m.ui?.pages ?? []).map((p) => `pages.${p.path}.title`),
+    ...Object.keys(m.settings ?? {}).map((s) => `settings.${s}.label`),
+  ]);
+  for (const [name, raw] of files) {
+    if (!name.startsWith("locales/")) continue;
+    let json: unknown;
+    try {
+      json = JSON.parse(utf8.decode(raw));
+    } catch {
+      throw new Failure("manifest", `${name} is not valid UTF-8 JSON`);
+    }
+    if (!json || typeof json !== "object" || Array.isArray(json))
+      throw new Failure("manifest", `${name} is not a JSON object`);
+    for (const [key, value] of Object.entries(json)) {
+      if (typeof value !== "string")
+        throw new Failure("manifest", `${name}: "${key}" is not a string`);
+      if (!key.startsWith("ui.") && !keys.has(key))
+        throw new Failure(
+          "manifest",
+          `${name}: "${key}" is not a text of the manifest or a ui.* key`,
+        );
+    }
+  }
 }
 
 /** Part of check 5: db/schema.json, when present, is a valid storage schema. */
