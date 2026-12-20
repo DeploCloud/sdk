@@ -106,7 +106,7 @@ describe("the debug extension", () => {
         (m) => m[1] as string,
       ),
       ...["action", "result", "detail"].map((c) => `ui.column.${c}`),
-      ...["ok", "error"].map((r) => `ui.result.${r}`),
+      ...["ok", "skipped", "unavailable", "error"].map((r) => `ui.result.${r}`),
       ...["ui", "cron", "event"].map((tr) => `ui.trigger.${tr}`),
       ...ERROR_CODES.map((c) => `ui.errors.${c}`),
     ]);
@@ -140,11 +140,13 @@ describe("the debug extension", () => {
     const { calls } = fakeDeplo();
     const w = await worker();
     const report = await w.functions["debug.run"]();
-    expect(report.checks.every((c) => c.ok)).toBe(true);
+    expect(report.checks.filter((c) => c.state !== "ok")).toEqual([]);
+    // Deplo refuses the 101st call of one run.
+    expect(calls.length).toBeLessThanOrEqual(100);
     for (const { action, input } of calls) {
       if (READS.has(action)) continue;
       for (const [k, v] of Object.entries(input)) {
-        if (k.endsWith("Id")) expect(`${action} ${k}=${v}`).toMatch(/=own-\d+$/);
+        if (k === "id" || k.endsWith("Id")) expect(`${action} ${k}=${v}`).toMatch(/=own-\d+$/);
         if (k === "name") expect(`${action} ${v}`).toMatch(/ debug-/);
       }
     }
@@ -162,7 +164,7 @@ describe("the debug extension", () => {
     const report = await (await worker()).functions["debug.run"]();
     expect(report.checks.at(-1)).toEqual({
       action: "storage.write",
-      ok: false,
+      state: "error",
       error: "saving the report: UNAVAILABLE: quota",
     });
   });
@@ -171,9 +173,51 @@ describe("the debug extension", () => {
     const { calls } = fakeDeplo((a) => a === "apps.create");
     const report = await (await worker()).schedules.suite();
     const restart = report.checks.find((c) => c.action === "apps.restart");
-    expect(restart).toMatchObject({ ok: false, error: expect.stringMatching(/skipped/) });
-    expect(report.checks.find((c) => c.action === "apps.create")?.error).toBe("FORBIDDEN: refused");
+    expect(restart).toMatchObject({ state: "skipped" });
+    expect(report.checks.find((c) => c.action === "apps.create")).toMatchObject({
+      state: "error",
+      error: "FORBIDDEN: refused",
+    });
     for (const { input } of calls) expect(Object.values(input)).not.toContain(undefined);
+  });
+
+  test("an action Deplo does not run yet is unavailable, not an error", async () => {
+    globalThis.__deplo = {
+      async call(action) {
+        if (action === "apps.deploy")
+          throw Object.assign(new Error("not supported yet"), { code: "UNAVAILABLE" });
+        return action === "storage.read" ? null : { id: "own-1" };
+      },
+    };
+    const report = await (await worker()).functions["debug.run"]();
+    expect(report.checks.find((c) => c.action === "apps.deploy")?.state).toBe("unavailable");
+  });
+
+  test("a run first deletes what an interrupted one recorded, and reports it", async () => {
+    const { calls, storage } = fakeDeplo();
+    const w = await worker();
+    // Cut short after the folder and the project exist: that run never comes back.
+    const real = globalThis.__deplo.call;
+    globalThis.__deplo.call = (action, input) =>
+      action === "environments.manage" ? new Promise(() => {}) : real(action, input);
+    void w.functions["debug.run"]();
+    await new Promise((r) => setTimeout(r, 20));
+    globalThis.__deplo.call = real;
+    const recorded = storage.get("leftovers") as Call[];
+    expect(recorded.map((l) => l.action)).toEqual(["folders.delete", "projects.delete"]);
+    expect(recorded.map((l) => l.input)).toEqual([{ id: "own-1" }, { id: "own-3" }]);
+
+    calls.length = 0;
+    const report = await w.functions["debug.run"]();
+    expect(calls.slice(1, 3)).toEqual([
+      { action: "projects.delete", input: recorded[1]?.input ?? {} },
+      { action: "folders.delete", input: recorded[0]?.input ?? {} },
+    ]);
+    expect(report.checks.slice(0, 2).map((c) => [c.action, c.state, c.value])).toEqual([
+      ["projects.delete", "ok", expect.stringMatching(/^leftover debug-\w+-project deleted$/)],
+      ["folders.delete", "ok", expect.stringMatching(/^leftover debug-\w+-folder deleted$/)],
+    ]);
+    expect(storage.get("leftovers")).toEqual([]);
   });
 });
 

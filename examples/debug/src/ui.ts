@@ -1,5 +1,5 @@
 import { DeploError, defineUI, type UI } from "@deplocloud/sdk/ui";
-import type { Report } from "./worker.js";
+import type { Check, Report, State } from "./worker.js";
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className = "") => {
   const node = document.createElement(tag);
@@ -7,6 +7,10 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className 
   if (className) node.className = className;
   return node;
 };
+
+const STATES: State[] = ["ok", "skipped", "unavailable", "error"];
+// A report saved by 0.3.0 has ok instead of state.
+const stateOf = (c: Check & { ok?: boolean }): State => c.state ?? (c.ok ? "ok" : "error");
 
 function mount(ui: UI) {
   const { t } = ui;
@@ -16,11 +20,13 @@ function mount(ui: UI) {
   toolbar.append(run, refresh);
   const status = el("p", "", "status");
   status.setAttribute("role", "status");
+  const counts = el("ul", "", "counts");
   const body = el("div");
   document.body.append(
     el("h1", t("pages./.title")),
     el("p", t("ui.intro"), "muted"),
     toolbar,
+    counts,
     status,
     body,
   );
@@ -32,16 +38,22 @@ function mount(ui: UI) {
 
   function render(report: Report | null) {
     body.replaceChildren();
+    counts.replaceChildren();
     if (!report) {
       say("");
       body.append(el("p", t("ui.empty"), "empty"));
       return;
     }
-    const failed = report.checks.filter((c) => !c.ok).length;
+    for (const s of STATES) {
+      const item = el("li", "", s);
+      item.append(
+        el("strong", String(report.checks.filter((c) => stateOf(c) === s).length)),
+        ` ${t(`ui.result.${s}`)}`,
+      );
+      counts.append(item);
+    }
     say(
       t("ui.status", {
-        ok: report.checks.length - failed,
-        error: failed,
         trigger: t(`ui.trigger.${report.trigger}`),
         finishedAt: new Date(report.finishedAt).toLocaleString(ui.lang),
       }),
@@ -53,9 +65,9 @@ function mount(ui: UI) {
     for (const c of report.checks) {
       const row = rows.insertRow();
       row.insertCell().append(el("code", c.action));
-      const result = c.ok ? "ok" : "error";
-      row.insertCell().append(el("span", t(`ui.result.${result}`), result));
-      row.insertCell().append(el("code", (c.ok ? c.value : c.error) ?? "", "detail"));
+      const state = stateOf(c);
+      row.insertCell().append(el("span", t(`ui.result.${state}`), state));
+      row.insertCell().append(el("code", c.value ?? c.error ?? "", "detail"));
     }
     const scroll = el("div", "", "table-scroll");
     scroll.append(table);
