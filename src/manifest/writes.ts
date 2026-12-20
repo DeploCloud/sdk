@@ -10,6 +10,8 @@ const color = z.string().max(20);
 const text = (max: number) => z.string().max(max);
 const app = { appId: id };
 const given = (v: object) => Object.values(v).filter((x) => x !== undefined).length;
+const port = z.number().int().min(1).max(65535);
+const hostname = z.string().min(1).max(253);
 
 // update_app_settings, less what reaches past configure_apps: see apps.configure in the README.
 const appSettings = z
@@ -25,7 +27,7 @@ const appSettings = z
         rootDir: text(500).optional(),
         outputDir: text(500).optional(),
         runtimeVersion: text(50).optional(),
-        port: z.number().int().min(1).max(65535).optional(),
+        port: port.optional(),
         buildCache: z.boolean().optional(),
       })
       .optional(),
@@ -43,7 +45,7 @@ const appSettings = z
       .strictObject({
         type: z.enum(["http", "command"]),
         path: text(500).optional(),
-        port: z.number().int().min(1).max(65535).optional(),
+        port: port.optional(),
         command: text(1000).optional(),
         intervalS: z.number().int().default(30),
         timeoutS: z.number().int().default(10),
@@ -61,7 +63,37 @@ const appSettings = z
   })
   .refine((v) => given(v) > 1, "give at least one setting");
 
-/** Every write Deplo runs: organization (group 1), then the app lifecycle (group 2). */
+// add_domain and update_domain, less what the MCP tools do not offer (tunnel, proxy, www, middlewares).
+const routing = {
+  service: text(100).optional(),
+  port: port.optional(),
+  certProvider: z.enum(["none", "letsencrypt", "custom"]).optional(),
+  securityHeaders: z.boolean().optional(),
+  corsOrigins: z.array(text(500)).max(50).optional(),
+};
+
+const note = text(1000);
+const vulnIds = z.array(text(200).min(1)).min(1).max(200);
+const rest = <T extends object>(v: T, ...skip: string[]) =>
+  given(Object.fromEntries(Object.entries(v).filter(([k]) => !skip.includes(k)))) > 0;
+
+// create_cron_job and update_cron_job share these, as the dashboard's dialog does.
+const cronOptions = {
+  enabled: z.boolean().optional(),
+  timeoutSeconds: z.number().int().min(1).optional(),
+  maxAttempts: z.number().int().min(1).optional(),
+  keepRuns: z.number().int().min(10).max(500).optional(),
+  overlap: z.enum(["skip", "allow"]).optional(),
+  shell: z.enum(["sh", "bash"]).optional(),
+  user: text(100).optional(),
+  workdir: text(500).optional(),
+  env: z
+    .array(z.strictObject({ key: text(255).min(1), value: text(65536).optional() }))
+    .max(100)
+    .optional(),
+};
+
+/** Every write Deplo runs: organization (group 1), the app lifecycle (group 2), the rest of the app (group 3). */
 export const writeInputs = {
   /** create_folder: resolves to the Folder. */
   "folders.create": z.strictObject({
@@ -157,6 +189,118 @@ export const writeInputs = {
   "apps.stop": z.strictObject(app),
   /** A stop, then a start. Resolves as soon as it starts: follow it with apps.read. */
   "apps.restart": z.strictObject(app),
+  /** add_domain, update_domain, verify_domain and set_primary_domain, chosen by `op`. */
+  "domains.write": z.discriminatedUnion("op", [
+    z.strictObject({
+      op: z.literal("add"),
+      ...app,
+      name: hostname,
+      ...routing,
+      pathPrefix: text(500).optional(),
+      stripPrefix: z.boolean().optional(),
+    }),
+    z
+      .strictObject({ op: z.literal("update"), ...team, id, name: hostname.optional(), ...routing })
+      .refine((v) => rest(v, "op", "teamId", "id"), "give at least one field"),
+    z.strictObject({ op: z.literal("verify"), ...team, id }),
+    z.strictObject({ op: z.literal("primary"), ...team, id }),
+  ]),
+  /** remove_domain: the hostname stops routing to its app. */
+  "domains.delete": z.strictObject({ ...team, id }),
+  /** set_env_var (a secret unless secret is false), set_env_note and import_env, chosen by `op`. */
+  "apps.env.write": z.discriminatedUnion("op", [
+    z.strictObject({
+      op: z.literal("set"),
+      ...app,
+      key: text(255).min(1),
+      value: text(65536),
+      secret: z.boolean().optional(),
+      note: note.optional(),
+    }),
+    z.strictObject({ op: z.literal("note"), ...team, id, note: note.optional() }),
+    z.strictObject({ op: z.literal("import"), ...app, blob: text(1_000_000) }),
+  ]),
+  /** delete_env_var, by the id apps.env.read gives. */
+  "apps.env.delete": z.strictObject({ ...team, id }),
+  /** set_basic_auth_user (add, or a new password by id) and remove_basic_auth_user. */
+  "apps.basic_auth.write": z.discriminatedUnion("op", [
+    z.strictObject({
+      op: z.literal("add"),
+      ...app,
+      username: text(100).min(1),
+      password: text(1000).min(1),
+    }),
+    z.strictObject({ op: z.literal("update"), ...team, id, password: text(1000).min(1) }),
+    z.strictObject({ op: z.literal("remove"), ...team, id }),
+  ]),
+  /** The cron tools of an app: create, update, delete, run now, cancel a run, the app's switch. */
+  "apps.crons.manage": z.discriminatedUnion("op", [
+    z.strictObject({
+      op: z.literal("create"),
+      ...app,
+      name,
+      command: text(10_000).min(1),
+      schedule: text(100).min(1),
+      timezone: text(100).optional(),
+      description: text(1000).optional(),
+      service: text(100).optional(),
+      ...cronOptions,
+    }),
+    z
+      .strictObject({
+        op: z.literal("update"),
+        ...team,
+        id,
+        name: name.optional(),
+        command: text(10_000).min(1).optional(),
+        schedule: text(100).min(1).optional(),
+        timezone: text(100).optional(),
+        description: text(1000).optional(),
+        service: text(100).optional(),
+        ...cronOptions,
+      })
+      .refine((v) => rest(v, "op", "teamId", "id"), "give at least one field"),
+    z.strictObject({ op: z.literal("delete"), ...team, id }),
+    z.strictObject({ op: z.literal("run"), ...team, id }),
+    z.strictObject({ op: z.literal("cancel"), ...team, id }),
+    z.strictObject({ op: z.literal("switch"), ...app, enabled: z.boolean() }),
+  ]),
+  /** set_app_preview_settings, deploy_pull_request, redeploy, approve and destroy a preview. */
+  "apps.previews.manage": z.discriminatedUnion("op", [
+    z
+      .strictObject({
+        op: z.literal("settings"),
+        ...app,
+        enabled: z.boolean().optional(),
+        autoDeploy: z.boolean().optional(),
+        buildDrafts: z.boolean().optional(),
+        comment: z.boolean().optional(),
+        baseDomain: hostname.optional(),
+        https: z.boolean().optional(),
+        forkPolicy: z.enum(["deny", "approve", "allow"]).optional(),
+        requiredLabels: z.array(text(100)).max(20).optional(),
+        maxActive: z.number().int().min(1).max(50).optional(),
+        ttlDays: z.number().int().min(1).max(365).optional(),
+        port: port.optional(),
+        serverId: id.optional(),
+      })
+      .refine((v) => rest(v, "op", "appId"), "give at least one setting"),
+    z.strictObject({ op: z.literal("deploy"), ...app, prNumber: z.number().int().min(1) }),
+    z.strictObject({ op: z.literal("redeploy"), ...team, id }),
+    z.strictObject({ op: z.literal("approve"), ...team, id }),
+    z.strictObject({ op: z.literal("destroy"), ...team, id }),
+  ]),
+  /** ignore_security_update and unignore_security_update, on an app. */
+  "apps.security.ignore": z.discriminatedUnion("op", [
+    z.strictObject({
+      op: z.literal("ignore"),
+      ...app,
+      vulnIds,
+      reason: text(500).optional(),
+      days: z.union([z.literal(30), z.literal(90), z.literal(180)]).optional(),
+    }),
+    z.strictObject({ op: z.literal("unignore"), ...app, vulnIds }),
+  ]),
 } as const;
 
 export type WriteAction = keyof typeof writeInputs;
@@ -200,6 +344,16 @@ export interface Accepted {
   accepted: true;
 }
 
+/** A cron run started now. */
+export interface AcceptedRun extends Accepted {
+  runId: string;
+}
+
+/** A preview being built. */
+export interface AcceptedPreview extends Accepted {
+  previewId: string;
+}
+
 /** A long action that queued a deployment: follow it by its id. */
 export interface AcceptedDeployment extends Accepted {
   deploymentId: string;
@@ -213,6 +367,57 @@ export interface Project {
   color: string | null;
   environments: Environment[];
   createdAt: string;
+}
+
+/** The domain of domains.read and domains.write's add. */
+export interface Domain {
+  id: string;
+  teamId: string;
+  appId: string;
+  name: string;
+  status: "ready" | "pending" | "misconfigured" | "error";
+  primary: boolean;
+  https: boolean;
+  redirectTo: string | null;
+  pathPrefix: string | null;
+  createdAt: string;
+}
+
+/** The variable of apps.env.read and apps.env.write's set: a secret's value is always null. */
+export interface EnvVar {
+  id: string;
+  key: string;
+  value: string | null;
+  secret: boolean;
+}
+
+/** A basic-auth login: the password is never returned. */
+export interface BasicAuthUser {
+  id: string;
+  appId: string;
+  username: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** An app's cron job, the fields of Deplo's list_cron_jobs. */
+export interface CronJob {
+  id: string;
+  appId: string;
+  name: string;
+  description: string;
+  command: string;
+  schedule: string;
+  timezone: string;
+  enabled: boolean;
+  service: string | null;
+  overlap: "skip" | "allow";
+  timeoutSeconds: number;
+  maxAttempts: number;
+  envKeys: string[];
+  lastRunAt: string | null;
+  lastStatus: string | null;
+  nextRunAt: string | null;
 }
 
 /** What each write resolves to. */
@@ -235,4 +440,12 @@ export interface WriteOutputs {
   "apps.start": Accepted;
   "apps.stop": Accepted;
   "apps.restart": Accepted;
+  "domains.write": Domain | null;
+  "domains.delete": null;
+  "apps.env.write": EnvVar | { added: number; skippedSecrets: number } | null;
+  "apps.env.delete": null;
+  "apps.basic_auth.write": BasicAuthUser | null;
+  "apps.crons.manage": CronJob | AcceptedRun | null;
+  "apps.previews.manage": AcceptedPreview | null;
+  "apps.security.ignore": null;
 }
