@@ -143,6 +143,24 @@ A worker reaches storage through `__deplo.call`:
 `{ column: { eq, ne, lt, lte, gt, gte } }`; every condition must hold, and `update` and `delete`
 need at least one.
 
+## Writes
+
+`writeInputs` in `@deplocloud/sdk/manifest` holds the input schema of every write Deplo runs; each
+mirrors Deplo's MCP tool for the same operation. `WriteInput<A>` and `WriteOutputs[A]` type a call.
+Every write may also name `teamId`; otherwise it lands in the team of the click.
+
+| Action | Input | Resolves to |
+| --- | --- | --- |
+| `folders.create` | `{ name, parentId?, color? }` | `Folder` |
+| `folders.organize` | `{ id, name?, color?, parentId? }`, `null` clears color and parent | `null` |
+| `folders.delete` | `{ id, deleteApps? }` | `null` |
+| `projects.create` | `{ name, color? }` | `Project`, with its environments |
+| `projects.organize` | `{ id, name?, color? }` | `null` |
+| `projects.delete` | `{ id, deleteApps? }` | `null` |
+| `environments.manage` | `{ op: "create", projectId, name }` | `Environment` |
+| | `{ op: "update", id, name?, makeDefault?, branch? }` | `null` |
+| | `{ op: "delete", id }` | `null` |
+
 ## Example
 
 `examples/debug` declares the whole catalog and calls every action from its worker, with a page

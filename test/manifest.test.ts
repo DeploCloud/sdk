@@ -6,6 +6,7 @@ import {
   NEVER_GRANTED,
   parseManifest,
   readAction,
+  writeInputs,
 } from "../src/manifest/index.js";
 import { exampleManifest } from "./fixtures.js";
 
@@ -25,6 +26,32 @@ describe("catalog", () => {
     expect(EXTENSION_ACTIONS).toHaveLength(56);
     expect(DEPLO_CAPABILITIES).toHaveLength(46);
     for (const c of NEVER_GRANTED) expect(DEPLO_CAPABILITIES).toContain(c);
+  });
+});
+
+describe("writeInputs", () => {
+  const ok = (action: keyof typeof writeInputs, input: unknown) =>
+    writeInputs[action].safeParse(input).success;
+
+  test("names only catalog actions", () => {
+    for (const a of Object.keys(writeInputs))
+      expect(EXTENSION_ACTIONS as readonly string[]).toContain(a);
+  });
+
+  test("takes the inputs of Deplo's MCP tools, strictly", () => {
+    expect(ok("folders.create", { name: "a", parentId: "fld_1", color: "#fff" })).toBe(true);
+    expect(ok("folders.organize", { id: "fld_1", parentId: null })).toBe(true);
+    expect(ok("folders.organize", { id: "fld_1" })).toBe(false);
+    expect(ok("folders.delete", { id: "fld_1", deleteApps: true })).toBe(true);
+    expect(ok("projects.create", { name: "a", extra: 1 })).toBe(false);
+    expect(ok("projects.organize", { id: "prc_1", color: null })).toBe(true);
+    expect(ok("environments.manage", { op: "create", projectId: "prc_1", name: "qa" })).toBe(true);
+    expect(ok("environments.manage", { op: "update", id: "environ_1", makeDefault: true })).toBe(
+      true,
+    );
+    expect(ok("environments.manage", { op: "update", id: "environ_1" })).toBe(false);
+    expect(ok("environments.manage", { op: "delete", id: "environ_1" })).toBe(true);
+    expect(ok("environments.manage", { op: "drop", id: "environ_1" })).toBe(false);
   });
 });
 

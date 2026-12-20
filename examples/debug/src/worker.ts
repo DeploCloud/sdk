@@ -1,11 +1,16 @@
 // Calls every catalog action on resources the suite creates itself, then deletes them.
+import type { WriteAction, WriteInput, WriteOutputs } from "@deplocloud/sdk/manifest";
+
 declare global {
   var __deplo: { call(action: string, input: object): Promise<unknown> };
 }
 
+/** skipped: a step it needs failed. unavailable: Deplo does not run the action yet. */
+export type State = "ok" | "skipped" | "unavailable" | "error";
+
 export interface Check {
   action: string;
-  ok: boolean;
+  state: State;
   error?: string;
   value?: string;
 }
@@ -18,11 +23,14 @@ export interface Report {
 }
 
 type Created = { id: string } | undefined;
+// How to delete one thing the suite created, kept until it is gone.
+type Leftover = { name: string; action: string; input: Record<string, unknown> };
 
 const call = (action: string, input: object) => globalThis.__deplo.call(action, input);
 const brief = (v: unknown) => (v === undefined ? undefined : JSON.stringify(v).slice(0, 300));
+const codeOf = (e: unknown) => (e as { code?: string }).code;
 const reason = (e: unknown) => {
-  const code = (e as { code?: string }).code;
+  const code = codeOf(e);
   const message = e instanceof Error ? e.message : String(e);
   return code && code !== message ? `${code}: ${message}` : message;
 };
@@ -30,6 +38,7 @@ const reason = (e: unknown) => {
 // Every key this extension writes to its own storage.
 const REPORT = "report";
 const LAST_RUN = "lastRun";
+const LEFTOVERS = "leftovers";
 // The one table of db/schema.json.
 const PROBES = "probes";
 
@@ -39,20 +48,53 @@ async function suite(trigger: string): Promise<Report> {
   // A falsy input means a resource it depends on was never created: recorded, never sent.
   const step = async (action: string, input: object | undefined | false): Promise<Created> => {
     if (!input) {
-      checks.push({ action, ok: false, error: "skipped: a resource it needs was not created" });
+      checks.push({ action, state: "skipped", error: "a resource it needs was not created" });
       return undefined;
     }
     try {
       const value = await call(action, input);
-      checks.push({ action, ok: true, value: brief(value) });
+      checks.push({ action, state: "ok", value: brief(value) });
       return value as Created;
     } catch (e) {
-      checks.push({ action, ok: false, error: reason(e) });
+      const state = codeOf(e) === "UNAVAILABLE" ? "unavailable" : "error";
+      checks.push({ action, state, error: reason(e) });
       return undefined;
     }
   };
+  const write = <A extends WriteAction>(action: A, input: WriteInput<A> | undefined | false) =>
+    step(action, input) as Promise<Extract<WriteOutputs[A], object> | undefined>;
   const page = { limit: 200, offset: 0 };
   const tag = `debug-${Date.now().toString(36)}`;
+
+  // An interrupted run left these behind: only what the suite itself recorded, never anything else.
+  const left = ((await call("storage.read", { key: LEFTOVERS })) as Leftover[] | null) ?? [];
+  const kept: Leftover[] = [];
+  for (const l of [...left].reverse()) {
+    try {
+      await call(l.action, l.input);
+      checks.push({ action: l.action, state: "ok", value: `leftover ${l.name} deleted` });
+    } catch (e) {
+      if (codeOf(e) === "NOT_FOUND") continue;
+      kept.push(l);
+      checks.push({ action: l.action, state: "error", error: `leftover ${l.name}: ${reason(e)}` });
+    }
+  }
+  const leftovers = new Map<string, Leftover>(
+    kept.reverse().map((l) => [JSON.stringify(l.input), l]),
+  );
+  const save = () => call("storage.write", { key: LEFTOVERS, value: [...leftovers.values()] });
+  if (left.length) await save();
+  // Recorded as soon as it exists, so a run cut short still finds it next time.
+  const keep = async (name: string, action: string, input: object | undefined | false) => {
+    if (!input) return;
+    leftovers.set(JSON.stringify(input), { name, action, input: { ...input } });
+    await save();
+  };
+  const remove = async (action: string, input: object | undefined | false) => {
+    const before = checks.length;
+    await step(action, input);
+    if (input && checks[before]?.state === "ok") leftovers.delete(JSON.stringify(input));
+  };
 
   // Reads, team-wide: values only, nothing is written.
   await step("apps.list", page); // v1 §4
@@ -64,15 +106,22 @@ async function suite(trigger: string): Promise<Report> {
   await step("backups.read", page);
   await step("activity.read", { limit: 50, offset: 0 });
 
-  // shortcut: input not in the v1 contract yet, align when it is
-  const folder = await step("folders.create", { name: `${tag}-folder` });
-  await step("folders.organize", folder && { folderId: folder.id, name: `${tag}-folder-2` });
-  const project = await step("projects.create", { name: `${tag}-project` });
-  await step("projects.organize", project && { projectId: project.id, name: `${tag}-project-2` });
-  const env = await step(
+  // Organization: the inputs of Deplo's MCP tools, typed by the SDK's writeInputs.
+  const folder = await write("folders.create", { name: `${tag}-folder` });
+  const folderId = folder && { id: folder.id };
+  await keep(`${tag}-folder`, "folders.delete", folderId);
+  await write("folders.organize", folderId && { ...folderId, name: `${tag}-folder-2` });
+  const project = await write("projects.create", { name: `${tag}-project` });
+  const projectId = project && { id: project.id };
+  await keep(`${tag}-project`, "projects.delete", projectId);
+  await write("projects.organize", projectId && { ...projectId, name: `${tag}-project-2` });
+  const env = await write(
     "environments.manage",
     project && { op: "create", projectId: project.id, name: `${tag}-env` },
   );
+  const envDelete = env && { op: "delete" as const, id: env.id };
+  await keep(`${tag}-env`, "environments.manage", envDelete);
+  await write("environments.manage", env && { op: "update", id: env.id, branch: "debug" });
 
   // shortcut: input not in the v1 contract yet, align when it is
   const app = await step(
@@ -84,6 +133,7 @@ async function suite(trigger: string): Promise<Report> {
     },
   );
   const appId = app && { appId: app.id };
+  await keep(`${tag}-app`, "apps.delete", appId);
   await step("apps.read", appId); // v1 §4
   await step("apps.configure", appId && { ...appId, autoDeploy: false });
   await step("apps.move", appId && folder && { ...appId, folderId: folder.id });
@@ -122,6 +172,7 @@ async function suite(trigger: string): Promise<Report> {
     env && { name: `${tag}-db`, environmentId: env.id, engine: "postgres" },
   );
   const databaseId = db && { databaseId: db.id };
+  await keep(`${tag}-db`, "databases.delete", databaseId);
   await step("databases.read", databaseId);
   await step("databases.configure", databaseId && { ...databaseId, name: `${tag}-db-2` });
   await step("databases.stop", databaseId);
@@ -139,20 +190,25 @@ async function suite(trigger: string): Promise<Report> {
     name: `${tag}-channel`,
     url: "https://example.com/debug",
   });
-  await step("notifications.manage", channel && { op: "delete", channelId: channel.id });
+  const channelDelete = channel && { op: "delete", channelId: channel.id };
+  await keep(`${tag}-channel`, "notifications.manage", channelDelete);
+  await remove("notifications.manage", channelDelete);
   const registry = await step("registries.manage", {
     op: "create",
     name: `${tag}-registry`,
     host: "registry.example.com",
   });
-  await step("registries.manage", registry && { op: "delete", registryId: registry.id });
+  const registryDelete = registry && { op: "delete", registryId: registry.id };
+  await keep(`${tag}-registry`, "registries.manage", registryDelete);
+  await remove("registries.manage", registryDelete);
 
   // Everything it created, newest first.
-  await step("databases.delete", databaseId);
-  await step("apps.delete", appId);
-  await step("environments.manage", env && { op: "delete", environmentId: env.id });
-  await step("projects.delete", project && { projectId: project.id });
-  await step("folders.delete", folder && { folderId: folder.id });
+  await remove("databases.delete", databaseId);
+  await remove("apps.delete", appId);
+  await remove("environments.manage", envDelete);
+  await remove("projects.delete", projectId);
+  await remove("folders.delete", folderId);
+  await save();
 
   // shortcut: extension-only calls are not in the v1 contract yet, align when they are
   await step("settings.read", {});
@@ -180,7 +236,11 @@ async function suite(trigger: string): Promise<Report> {
   try {
     await call("storage.write", { key: REPORT, value: report });
   } catch (e) {
-    checks.push({ action: "storage.write", ok: false, error: `saving the report: ${reason(e)}` });
+    checks.push({
+      action: "storage.write",
+      state: "error",
+      error: `saving the report: ${reason(e)}`,
+    });
   }
   return report;
 }

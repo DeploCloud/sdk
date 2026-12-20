@@ -131,6 +131,8 @@ code {
 }
 
 .ok,
+.skipped,
+.unavailable,
 .error {
   font-weight: 600;
 }
@@ -139,8 +141,38 @@ code {
   color: var(--success);
 }
 
+.skipped {
+  color: var(--muted-foreground);
+}
+
+.unavailable {
+  color: var(--warning);
+}
+
 .error {
   color: var(--destructive);
+}
+
+/* One count per state, above the table. */
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.counts li {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  white-space: nowrap;
+}
+
+.counts:empty {
+  display: none;
 }
 
 @media (max-width: 480px) {
