@@ -55,6 +55,37 @@ describe("writeInputs", () => {
     expect(ok("environments.manage", { op: "delete", id: "environ_1" })).toBe(true);
     expect(ok("environments.manage", { op: "drop", id: "environ_1" })).toBe(false);
   });
+
+  test("the app lifecycle opens no more than its permission says", () => {
+    const image = { name: "web", source: "DOCKER_IMAGE", dockerImage: "nginx:alpine" };
+    expect(ok("apps.create", { ...image, environmentId: "environ_1" })).toBe(true);
+    expect(ok("apps.create", { ...image, source: "COMPOSE" })).toBe(false);
+    expect(ok("apps.create", { ...image, compose: "services: {}" })).toBe(false);
+    expect(ok("apps.create", { ...image, env: [] })).toBe(false);
+    expect(ok("apps.configure", { appId: "prj_1", autoDeploy: false })).toBe(true);
+    expect(ok("apps.configure", { appId: "prj_1", healthCheck: null })).toBe(true);
+    expect(ok("apps.configure", { appId: "prj_1" })).toBe(false);
+    for (const field of ["consoleEnabled", "deployHookEnabled", "composeUpArgs", "volumes"])
+      expect(ok("apps.configure", { appId: "prj_1", [field]: true })).toBe(false);
+    expect(ok("apps.move", { appId: "prj_1" })).toBe(true);
+    expect(ok("apps.move", { appId: "prj_1", folderId: "fld_1" })).toBe(true);
+    expect(ok("apps.move", { appId: "prj_1", folderId: "fld_1", projectId: "prc_1" })).toBe(false);
+    expect(ok("apps.move", { appId: "prj_1", teamId: "team_2" })).toBe(false);
+    expect(ok("apps.deploy.cancel", { id: "dpl_1" })).toBe(true);
+    expect(ok("apps.deploy.cancel", { appId: "prj_1" })).toBe(true);
+    expect(ok("apps.deploy.cancel", { id: "dpl_1", appId: "prj_1" })).toBe(false);
+    expect(ok("apps.deploy.cancel", { all: true })).toBe(false);
+    expect(ok("apps.rollback", { deploymentId: "dpl_1" })).toBe(true);
+    for (const a of [
+      "apps.delete",
+      "apps.deploy",
+      "apps.redeploy",
+      "apps.start",
+      "apps.stop",
+    ] as const)
+      expect(ok(a, { appId: "prj_1" })).toBe(true);
+    expect(ok("apps.restart", { appId: "prj_1", force: true })).toBe(false);
+  });
 });
 
 describe("parseManifest", () => {
