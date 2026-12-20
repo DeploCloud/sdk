@@ -533,7 +533,32 @@ export const variants: Variant[] = [
       new RegExp(`"static/icon.svg" is an SVG with ${why}`),
     ),
   ),
+
+  // check.ts 7: code
+  code("eval in the worker", "worker/index.mjs", (js) => `${js};eval("1")`, "eval"),
+  code(
+    "new Function in the page",
+    "dist/index.mjs",
+    (js) => `${js};new Function("")`,
+    "new Function",
+  ),
+  code(
+    "a remote import in the page",
+    "dist/index.mjs",
+    (js) => `import "https://example.org/x.mjs";${js}`,
+    'a remote import \\("https://example.org/x.mjs"\\)',
+  ),
 ];
+
+/** The debug package with its built `path` rewritten, refused in check 7. */
+function code(name: string, path: string, edit: (js: string) => string, why: string): Variant {
+  return {
+    name,
+    check: "code",
+    reason: new RegExp(`"${path}" uses ${why}`),
+    files: (f) => f.set(path, enc(edit(new TextDecoder().decode(f.get(path))))),
+  };
+}
 
 /** The debug package with one static/ file set to `body`, refused in check 6. */
 function staticFile(name: string, path: string, body: string, reason: RegExp): Variant {

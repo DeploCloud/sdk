@@ -4,6 +4,7 @@ import { type Manifest, parseManifest } from "../manifest/schema.js";
 import { compareSemver, SEMVER } from "../manifest/semver.js";
 import { type CheckName, Failure } from "./failure.js";
 import { LIMITS } from "./limits.js";
+import { codeFinding } from "./scan.js";
 import { type Entry, inflateEntry, readEntries } from "./zip.js";
 
 const TOP_FILES = ["manifest.json", "checksums.sha256", "signature.sig"];
@@ -31,7 +32,7 @@ export type CheckResult =
     }
   | { ok: false; check: CheckName; message: string };
 
-/** Deplo's install checks 1 to 6 on a .depx, in order; the first failure stops. */
+/** Deplo's install checks 1 to 7 on a .depx, in order; the first failure stops. */
 export function checkPackage(zip: Uint8Array, options: CheckOptions): CheckResult {
   if (options.deploVersion !== null && !SEMVER.test(options.deploVersion))
     throw new TypeError(`deploVersion "${options.deploVersion}" is not a semver version`);
@@ -49,6 +50,7 @@ export function checkPackage(zip: Uint8Array, options: CheckOptions): CheckResul
     const verified = checkSignature(files, key);
     const manifest = checkManifest(files, options.deploVersion);
     checkStatic(files);
+    checkCode(files);
     return { ok: true, manifest, verified, files: [...files.keys()].sort(), contents: files };
   } catch (e) {
     if (e instanceof Failure) return { ok: false, check: e.check, message: e.message };
@@ -307,6 +309,18 @@ function checkStatic(files: Map<string, Uint8Array>): void {
       );
     const active = type === "SVG" && svgActive(svgText(bytes) as string);
     if (active) throw new Failure("static", `"${name}" is an SVG with ${active}`);
+  }
+}
+
+const SCRIPT = /\.(?:js|mjs|cjs)$/i;
+const text = new TextDecoder();
+
+/** Check 7: no eval, new Function or remote import in the JavaScript of dist/ and worker/. */
+function checkCode(files: Map<string, Uint8Array>): void {
+  for (const [name, bytes] of files) {
+    if (!/^(dist|worker)\//.test(name) || !SCRIPT.test(name)) continue;
+    const found = codeFinding(text.decode(bytes));
+    if (found) throw new Failure("code", `"${name}" uses ${found}`);
   }
 }
 
