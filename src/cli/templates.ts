@@ -17,9 +17,10 @@ const title = (slug: string) =>
 const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
 const WORKER = `// Bundled to ES2020 and run by Deplo in QuickJS: no Node APIs, no network, no npm at runtime.
-export function tick(): string {
-  return "ok";
-}
+// Deplo runs each manifest schedule as schedules[id], so the keys match the manifest ids.
+export const schedules = {
+  tick: (): string => "ok",
+};
 `;
 
 const UI = `const heading = document.createElement("h1");

@@ -11,7 +11,8 @@ test("init, build and pack produce a package that passes check", async () => {
   init(cwd, "hello-world", true, true, "0.4.0");
   const root = join(cwd, "hello-world");
   await buildProject(root);
-  expect(readFileSync(join(root, "worker/index.mjs"), "utf8")).toContain("tick");
+  const worker = await import(join(root, "worker/index.mjs"));
+  expect(worker.schedules.tick()).toBe("ok");
   expect(existsSync(join(root, "dist/style.css"))).toBe(true);
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   expect(pkg.devDependencies.rolldown).toMatch(/^\^1\./);
