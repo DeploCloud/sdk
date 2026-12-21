@@ -184,15 +184,27 @@ Every write may also name `teamId`; otherwise it lands in the team of the click.
 | `apps.previews.manage` | `{ op: "settings", appId, enabled?, autoDeploy?, ... }`, `{ op: "destroy", id }` | `null` |
 | | `{ op: "deploy", appId, prNumber }`, `{ op: "redeploy", id }`, `{ op: "approve", id }` | `{ accepted: true, previewId }` |
 | `apps.security.ignore` | `{ op: "ignore", appId, vulnIds, reason?, days? }`, `{ op: "unignore", appId, vulnIds }` | `null` |
+| `apps.console` | `{ appId, command, target? }`, `target` a container of the app | `{ output }` |
+| `databases.create` | `{ name, type, version, serverId?, dbName?, username? }`, `type` is `postgres`, `mysql`, `mariadb`, `mongodb` or `redis` | `Database`, still provisioning |
+| `databases.configure` | `{ databaseId, name?, version?, customImage?, customCommand?, resources?, environmentId? }` | `null` |
+| `databases.start`, `databases.stop`, `databases.restart` | `{ databaseId }` | `{ accepted: true }` |
+| `databases.delete` | `{ databaseId }`, with its container, volume and backups | `null` |
+| `databases.console` | `{ databaseId, command }` | `{ output }` |
+| `backups.schedule.write` | `{ op: "create", name, appId? \| databaseId?, destinationId, schedule, retentionCount?, timezone? }` | `Backup` |
+| | `{ op: "update", id, name, destinationId, schedule, retentionCount?, timezone? }`, `{ op: "switch", id, enabled }`, `{ op: "delete", id }` | `null` |
+| `backups.delete` | `{ runId }`, one backup and its artifact | `null` |
 
-A long action resolves as soon as it starts: follow it with `apps.read`. `apps.redeploy` rebuilds
-from scratch (`rebuild_app`). `apps.configure` leaves out what reaches past `configure_apps`: the
-console switch, the deploy hook and compose flags.
+A long action resolves as soon as it starts: follow it with `apps.read` or `databases.read`.
+`apps.redeploy` rebuilds from scratch (`rebuild_app`). `apps.configure` leaves out what reaches
+past `configure_apps`: the console switch, the deploy hook and compose flags.
 
 Group 3 leaves out what needs another capability or resource: a database's crons and security
 updates, preview-only variables (`manage_env`), and the domain fields the MCP tools do not offer.
-`secrets.reveal`, `apps.console` and `monitoring.manage` are not typed yet: Deplo answers
-`UNAVAILABLE`.
+`apps.console` runs one command only when a person turned the app's console on; otherwise Deplo
+answers `BAD_INPUT`. A database's connection string and password are never returned.
+`databases.configure` leaves out the public port (an admin grant) and the server move.
+`secrets.reveal`, `monitoring.manage`, `backups.run` and `backups.restore` are not typed yet:
+Deplo answers `UNAVAILABLE`.
 
 ## Example
 

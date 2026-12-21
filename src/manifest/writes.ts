@@ -93,7 +93,12 @@ const cronOptions = {
     .optional(),
 };
 
-/** Every write Deplo runs: organization (group 1), the app lifecycle (group 2), the rest of the app (group 3). */
+const database = { databaseId: id };
+const command = text(10_000).min(1);
+const schedule = text(100).min(1);
+const retentionCount = z.number().int().min(1).optional();
+
+/** Every write Deplo runs: organization (group 1), the app lifecycle (group 2), the rest of the app (group 3), databases and backups (group 4). */
 export const writeInputs = {
   /** create_folder: resolves to the Folder. */
   "folders.create": z.strictObject({
@@ -301,6 +306,77 @@ export const writeInputs = {
     }),
     z.strictObject({ op: z.literal("unignore"), ...app, vulnIds }),
   ]),
+  /** One command in the app's container, only when a person turned its console on. */
+  "apps.console": z.strictObject({ ...app, command, target: text(200).min(1).optional() }),
+  /** create_database: resolves to the Database, still provisioning. */
+  "databases.create": z.strictObject({
+    ...team,
+    name,
+    type: z.enum(["postgres", "mysql", "mariadb", "mongodb", "redis"]),
+    version: text(50).min(1),
+    serverId: id.optional(),
+    dbName: text(100).optional(),
+    username: text(100).optional(),
+  }),
+  /** update_database, less the public port and the server move: see databases.configure in the README. */
+  "databases.configure": z
+    .strictObject({
+      ...database,
+      name: name.optional(),
+      version: text(50).min(1).optional(),
+      customImage: text(500).optional(),
+      customCommand: text(1000).optional(),
+      resources: z
+        .strictObject({
+          memoryMb: z.number().int().optional(),
+          cpuMilli: z.number().int().optional(),
+          storageGb: z.number().int().optional(),
+          pidsLimit: z.number().int().optional(),
+        })
+        .optional(),
+      environmentId: id.nullable().optional(),
+    })
+    .refine((v) => given(v) > 1, "give at least one setting"),
+  /** control_database with start. Resolves as soon as it starts: follow it with databases.read. */
+  "databases.start": z.strictObject(database),
+  /** control_database with stop. Resolves as soon as it starts: follow it with databases.read. */
+  "databases.stop": z.strictObject(database),
+  /** control_database with restart. Resolves as soon as it starts: follow it with databases.read. */
+  "databases.restart": z.strictObject(database),
+  /** delete_database: the database, its container, its volume and its backups. */
+  "databases.delete": z.strictObject(database),
+  /** One command in the database's container. */
+  "databases.console": z.strictObject({ ...database, command }),
+  /** set_backup_schedule and delete_backup_schedule, chosen by `op`; an edit gives the whole schedule. */
+  "backups.schedule.write": z.discriminatedUnion("op", [
+    z
+      .strictObject({
+        op: z.literal("create"),
+        ...team,
+        name,
+        appId: id.optional(),
+        databaseId: id.optional(),
+        destinationId: id,
+        schedule,
+        retentionCount,
+        timezone: text(100).optional(),
+      })
+      .refine((v) => !v.appId !== !v.databaseId, "give appId or databaseId"),
+    z.strictObject({
+      op: z.literal("update"),
+      ...team,
+      id,
+      name,
+      destinationId: id,
+      schedule,
+      retentionCount,
+      timezone: text(100).optional(),
+    }),
+    z.strictObject({ op: z.literal("switch"), ...team, id, enabled: z.boolean() }),
+    z.strictObject({ op: z.literal("delete"), ...team, id }),
+  ]),
+  /** delete_backup_run: one backup and the artifact it stored. */
+  "backups.delete": z.strictObject({ ...team, runId: id }),
 } as const;
 
 export type WriteAction = keyof typeof writeInputs;
@@ -420,6 +496,37 @@ export interface CronJob {
   nextRunAt: string | null;
 }
 
+/** The database of databases.list, databases.read and databases.create: never its connection string. */
+export interface Database {
+  id: string;
+  teamId: string;
+  name: string;
+  engine: string;
+  version: string;
+  status: "running" | "stopped" | "deploying" | "busy" | "error";
+  environmentId: string | null;
+  createdAt: string;
+}
+
+/** The backup schedule of backups.read and backups.schedule.write's create. */
+export interface Backup {
+  id: string;
+  teamId: string;
+  name: string;
+  target: { kind: "app" | "database"; id: string | null };
+  schedule: string;
+  timezone: string;
+  enabled: boolean;
+  lastRunAt: string | null;
+  lastStatus: "success" | "failed" | "running" | "cancelled" | "never";
+  createdAt: string;
+}
+
+/** What a console command printed, as the panel's console shows it. */
+export interface ConsoleOutput {
+  output: string;
+}
+
 /** What each write resolves to. */
 export interface WriteOutputs {
   "folders.create": Folder;
@@ -448,4 +555,14 @@ export interface WriteOutputs {
   "apps.crons.manage": CronJob | AcceptedRun | null;
   "apps.previews.manage": AcceptedPreview | null;
   "apps.security.ignore": null;
+  "apps.console": ConsoleOutput;
+  "databases.create": Database;
+  "databases.configure": null;
+  "databases.start": Accepted;
+  "databases.stop": Accepted;
+  "databases.restart": Accepted;
+  "databases.delete": null;
+  "databases.console": ConsoleOutput;
+  "backups.schedule.write": Backup | null;
+  "backups.delete": null;
 }

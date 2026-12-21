@@ -35,6 +35,13 @@ let depx: Uint8Array;
 
 // Deplo's lib/extensions/catalog.ts gives these reach "instance"; the SDK has no reach to read.
 const INSTANCE_ONLY = ["servers.manage"];
+// Each needs a backup destination, which an extension never creates: the suite skips them.
+const NO_DESTINATION = [
+  "backups.schedule.write",
+  "backups.run",
+  "backups.restore",
+  "backups.delete",
+];
 // The languages of Deplo's lib/i18n/messages.
 const LANGUAGES = ["de", "en", "es", "fr", "it", "pt-BR"];
 
@@ -142,7 +149,11 @@ describe("the debug extension", () => {
     const { calls } = fakeDeplo();
     const w = await worker();
     const report = await w.functions["debug.run"]();
-    expect(report.checks.filter((c) => c.state !== "ok")).toEqual([]);
+    const skipped = report.checks.filter((c) => c.state !== "ok");
+    expect(skipped.map((c) => [c.action, c.state])).toEqual(
+      NO_DESTINATION.map((a) => [a, "skipped"]),
+    );
+    expect(skipped[0]?.error).toMatch(/backup destination/);
     // Deplo refuses the 101st call of one run.
     expect(calls.length).toBeLessThanOrEqual(100);
     for (const { action, input } of calls) {
@@ -211,6 +222,31 @@ describe("the debug extension", () => {
     });
   });
 
+  test("a console that is off and a cron run already over are the expected refusals", async () => {
+    globalThis.__deplo = {
+      async call(action, input) {
+        const op = (input as { op?: string }).op;
+        if (action === "apps.console")
+          throw Object.assign(new Error("The console is turned off."), { code: "BAD_INPUT" });
+        if (action === "apps.crons.manage" && op === "cancel")
+          throw Object.assign(new Error("This run has already finished"), { code: "BAD_INPUT" });
+        if (action === "apps.read") return { status: "running" };
+        return action === "storage.read" ? null : { id: "own-1", runId: "own-2" };
+      },
+    };
+    const report = await (await worker()).functions["debug.run"]();
+    expect(report.checks.find((c) => c.action === "apps.console")).toMatchObject({
+      state: "ok",
+      value: "expected refusal: BAD_INPUT: The console is turned off.",
+    });
+    const cancel = report.checks.filter((c) => c.action === "apps.crons.manage").at(-2);
+    expect(cancel).toEqual({
+      action: "apps.crons.manage",
+      state: "ok",
+      value: "expected refusal: BAD_INPUT: This run has already finished",
+    });
+  });
+
   test("an action Deplo does not run yet is unavailable, not an error", async () => {
     globalThis.__deplo = {
       async call(action) {
@@ -234,18 +270,28 @@ describe("the debug extension", () => {
     await new Promise((r) => setTimeout(r, 20));
     globalThis.__deplo.call = real;
     const recorded = storage.get("leftovers") as Call[];
-    expect(recorded.map((l) => l.action)).toEqual(["folders.delete", "projects.delete"]);
-    expect(recorded.map((l) => l.input)).toEqual([{ id: "own-1" }, { id: "own-3" }]);
+    expect(recorded.map((l) => l.action)).toEqual([
+      "databases.delete",
+      "folders.delete",
+      "projects.delete",
+    ]);
+    expect(recorded.map((l) => l.input)).toEqual([
+      { databaseId: "own-1" },
+      { id: "own-2" },
+      { id: "own-4" },
+    ]);
 
     calls.length = 0;
     const report = await w.functions["debug.run"]();
-    expect(calls.slice(1, 3)).toEqual([
-      { action: "projects.delete", input: recorded[1]?.input ?? {} },
-      { action: "folders.delete", input: recorded[0]?.input ?? {} },
+    expect(calls.slice(1, 4)).toEqual([
+      { action: "projects.delete", input: recorded[2]?.input ?? {} },
+      { action: "folders.delete", input: recorded[1]?.input ?? {} },
+      { action: "databases.delete", input: recorded[0]?.input ?? {} },
     ]);
-    expect(report.checks.slice(0, 2).map((c) => [c.action, c.state, c.value])).toEqual([
+    expect(report.checks.slice(0, 3).map((c) => [c.action, c.state, c.value])).toEqual([
       ["projects.delete", "ok", expect.stringMatching(/^leftover debug-\w+-project deleted$/)],
       ["folders.delete", "ok", expect.stringMatching(/^leftover debug-\w+-folder deleted$/)],
+      ["databases.delete", "ok", expect.stringMatching(/^leftover debug-\w+-db deleted$/)],
     ]);
     expect(storage.get("leftovers")).toEqual([]);
   });
@@ -257,7 +303,9 @@ describe("the debug extension keeps up with the SDK", () => {
     const { calls } = fakeDeplo();
     await (await worker()).functions["debug.run"]();
     const called = new Set(calls.map((c) => c.action));
-    const actions = EXTENSION_ACTIONS.filter((a) => !INSTANCE_ONLY.includes(a));
+    const actions = EXTENSION_ACTIONS.filter(
+      (a) => !INSTANCE_ONLY.includes(a) && !NO_DESTINATION.includes(a),
+    );
     const runtime = [
       ...Object.keys(STORAGE_CALLS),
       "ui.toast",
