@@ -148,6 +148,10 @@ async function suite(trigger: string): Promise<Report> {
   await step("backups.read", page);
   await step("activity.read", { limit: 50, offset: 0 });
 
+  // Created first, so the smallest engine Deplo offers provisions while the rest runs.
+  const db = await write("databases.create", { name: `${tag}-db`, type: "redis", version: "7" });
+  await keep(`${tag}-db`, "databases.delete", db && { databaseId: db.id });
+
   // Organization: the inputs of Deplo's MCP tools, typed by the SDK's writeInputs.
   const folder = await write("folders.create", { name: `${tag}-folder` });
   const folderId = folder && { id: folder.id };
@@ -229,24 +233,23 @@ async function suite(trigger: string): Promise<Report> {
   await write("apps.security.ignore", vuln && { op: "unignore", ...vuln });
   await step("monitoring.manage", { enabled: true });
 
-  // Independent of the app, so the deploy keeps building meanwhile.
-  // shortcut: input not in the v1 contract yet, align when it is
-  const db = await step(
-    "databases.create",
-    env && { name: `${tag}-db`, environmentId: env.id, engine: "postgres" },
-  );
+  // The database's lifecycle runs behind its answers while the deploy is awaited below.
   const databaseId = db && { databaseId: db.id };
-  await keep(`${tag}-db`, "databases.delete", databaseId);
   await step("databases.read", databaseId);
-  await step("databases.configure", databaseId && { ...databaseId, name: `${tag}-db-2` });
-  await step("databases.stop", databaseId);
-  await step("databases.start", databaseId);
-  await step("databases.restart", databaseId);
-  await step("databases.console", databaseId && { ...databaseId, command: "SELECT 1" });
-  await step("backups.schedule.write", databaseId && { ...databaseId, cron: "0 3 * * *" });
-  const backup = await step("backups.run", databaseId);
-  await step("backups.restore", databaseId && backup && { ...databaseId, backupId: backup.id });
-  await step("backups.delete", backup && { backupId: backup.id });
+  await write("databases.configure", databaseId && { ...databaseId, name: `${tag}-db-2` });
+  await write("databases.console", databaseId && { ...databaseId, command: "redis-cli ping" });
+  await write("databases.stop", databaseId);
+  await write("databases.start", databaseId);
+  await write("databases.restart", databaseId);
+  // An extension never creates a backup destination (manage_backup_destinations is never granted).
+  const noDestination = "needs a backup destination, which an extension cannot create";
+  for (const action of [
+    "backups.schedule.write",
+    "backups.run",
+    "backups.restore",
+    "backups.delete",
+  ])
+    checks.push({ action, state: "skipped", error: noDestination });
 
   // shortcut: input not in the v1 contract yet, align when it is
   const channel = await step("notifications.manage", {
@@ -269,10 +272,12 @@ async function suite(trigger: string): Promise<Report> {
   await waitRunning(appId);
   await step("logs.read", appId && { ...appId, lines: 50 }); // v1 §4
   await step("metrics.read", appId);
-  await step("apps.console", appId && { ...appId, command: "echo debug" });
+  // A person turns an app's console on: a suite's own app answers that it is off.
+  await step("apps.console", appId && { ...appId, command: "echo debug" }, "BAD_INPUT");
   const run = await write("apps.crons.manage", jobId && { op: "run", ...jobId });
   const runId = run && "runId" in run ? { id: run.runId } : undefined;
-  await write("apps.crons.manage", runId && { op: "cancel", ...runId });
+  // A run can be over before its cancel (no container yet): Deplo answers BAD_INPUT, already finished.
+  await step("apps.crons.manage", runId && { op: "cancel", ...runId }, "BAD_INPUT");
   await write("apps.crons.manage", jobId && { op: "delete", ...jobId });
   const second = await write("apps.redeploy", appId);
   await write("apps.deploy.cancel", second && { id: second.deploymentId });
@@ -282,12 +287,12 @@ async function suite(trigger: string): Promise<Report> {
   await write("apps.start", appId);
   await write("apps.restart", appId); // v1 §4
 
-  // Everything it created, newest first.
-  await remove("databases.delete", databaseId);
+  // Everything it created, newest first; the database last, once its lifecycle above is done.
   await remove("apps.delete", appId);
   await remove("environments.manage", envDelete);
   await remove("projects.delete", projectId);
   await remove("folders.delete", folderId);
+  await remove("databases.delete", databaseId);
   await save();
 
   // shortcut: extension-only calls are not in the v1 contract yet, align when they are

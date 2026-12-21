@@ -143,6 +143,53 @@ describe("writeInputs", () => {
       ok("apps.security.ignore", { op: "ignore", databaseId: "db_1", vulnIds: ["CVE-1"] }),
     ).toBe(false);
   });
+
+  test("databases, backups and the consoles open no more than their permission says", () => {
+    const databaseId = "db_1";
+    expect(ok("apps.console", { appId: "prj_1", command: "ls", target: "web-1" })).toBe(true);
+    expect(ok("apps.console", { appId: "prj_1", command: "" })).toBe(false);
+    expect(ok("apps.console", { appId: "prj_1", command: "ls", tty: true })).toBe(false);
+
+    const db = { name: "cache", type: "redis", version: "7" };
+    expect(ok("databases.create", db)).toBe(true);
+    expect(ok("databases.create", { ...db, type: "clickhouse" })).toBe(false);
+    expect(ok("databases.create", { ...db, password: "p" })).toBe(false);
+    expect(ok("databases.create", { ...db, exposedPublicly: true, exposedPort: 6379 })).toBe(false);
+    expect(ok("databases.configure", { databaseId, name: "c", resources: { memoryMb: 256 } })).toBe(
+      true,
+    );
+    expect(ok("databases.configure", { databaseId, environmentId: null })).toBe(true);
+    expect(ok("databases.configure", { databaseId })).toBe(false);
+    for (const field of [{ exposedPublicly: true }, { exposedPort: 6000 }, { serverId: "srv_1" }])
+      expect(ok("databases.configure", { databaseId, ...field })).toBe(false);
+    expect(ok("databases.configure", { databaseId, password: "p" })).toBe(false);
+    for (const a of [
+      "databases.start",
+      "databases.stop",
+      "databases.restart",
+      "databases.delete",
+    ] as const) {
+      expect(ok(a, { databaseId })).toBe(true);
+      expect(ok(a, { id: databaseId })).toBe(false);
+    }
+    expect(ok("databases.delete", { databaseId, force: true })).toBe(false);
+    expect(ok("databases.console", { databaseId, command: "redis-cli ping" })).toBe(true);
+
+    const plan = { name: "nightly", destinationId: "dst_1", schedule: "0 3 * * *" };
+    expect(ok("backups.schedule.write", { op: "create", ...plan, databaseId })).toBe(true);
+    expect(ok("backups.schedule.write", { op: "create", ...plan })).toBe(false);
+    expect(
+      ok("backups.schedule.write", { op: "create", ...plan, databaseId, appId: "prj_1" }),
+    ).toBe(false);
+    expect(ok("backups.schedule.write", { op: "update", id: "bkp_1", ...plan })).toBe(true);
+    expect(ok("backups.schedule.write", { op: "update", id: "bkp_1", name: "n" })).toBe(false);
+    expect(ok("backups.schedule.write", { op: "switch", id: "bkp_1", enabled: false })).toBe(true);
+    expect(ok("backups.schedule.write", { op: "delete", id: "bkp_1" })).toBe(true);
+    expect(ok("backups.delete", { runId: "brun_1" })).toBe(true);
+    expect(ok("backups.delete", { targetId: databaseId, targetKind: "database" })).toBe(false);
+    for (const a of ["backups.run", "backups.restore", "secrets.reveal", "monitoring.manage"])
+      expect(Object.keys(writeInputs)).not.toContain(a);
+  });
 });
 
 describe("parseManifest", () => {
