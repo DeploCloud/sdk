@@ -1,6 +1,7 @@
 export {
   FETCH_LIMITS,
   type FetchResponse,
+  fetchDestination,
   type HostCall,
   type HostCallInput,
   type HostCallOutputs,

@@ -76,6 +76,27 @@ export const hostInputs = {
   }),
 } as const;
 
+/**
+ * What lets a worker reach `url`: a declared `net.fetch` host on the standard port, else the
+ * exact origin of a url setting declared with `net.fetch.configurable`; null is a refusal.
+ */
+export function fetchDestination(
+  permissions: readonly string[],
+  url: string,
+  settings: Record<string, string | null | undefined>,
+): { host: string } | { setting: string } | null {
+  const target = URL.canParse(url) ? new URL(url) : null;
+  if (target?.protocol !== "https:" || target.username || target.password) return null;
+  if (!target.port && permissions.includes(`net.fetch: ${target.hostname}`))
+    return { host: target.hostname };
+  for (const p of permissions) {
+    const [name, setting = ""] = p.split(": ", 2);
+    const set = name === "net.fetch.configurable" && settings[setting];
+    if (set && URL.canParse(set) && new URL(set).origin === target.origin) return { setting };
+  }
+  return null;
+}
+
 export type HostCall = keyof typeof hostInputs;
 export type HostCallInput<C extends HostCall> = z.input<(typeof hostInputs)[C]>;
 

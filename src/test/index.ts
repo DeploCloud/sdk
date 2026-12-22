@@ -1,0 +1,229 @@
+import {
+  type EventName,
+  type EventPayload,
+  FETCH_LIMITS,
+  type FetchResponse,
+  fetchDestination,
+  type HostCallInput,
+  hostInputs,
+  type Manifest,
+  parseDbSchema,
+  parseManifest,
+  STORAGE_CALLS,
+  type StorageCall,
+  storageInputs,
+  type WebhookRequest,
+  writeInputs,
+} from "../manifest/index.js";
+import { DeploError } from "../ui/index.js";
+import { Tables } from "./tables.js";
+
+export { DeploError };
+
+/** What Deplo stops a run at. */
+export const CALLS_PER_RUN = 100;
+
+/** The answer of each Deplo action: a value, or a function of its input that may throw a DeploError. */
+export type Answers = Record<string, unknown>;
+
+export interface HostOptions {
+  /** manifest.json, parsed. */
+  manifest: unknown;
+  /** What src/worker.ts exports. */
+  worker?: unknown;
+  /** db/schema.json, parsed. */
+  db?: unknown;
+  settings?: Record<string, string>;
+  answers?: Answers;
+  /** Sends what net.fetch is allowed to send. Without it, answers["net.fetch"] answers. */
+  fetch?: typeof globalThis.fetch;
+}
+
+export interface MadeCall {
+  action: string;
+  input: Record<string, unknown>;
+  /** The code it was refused or failed with. */
+  error?: string;
+}
+
+type Badge = NonNullable<HostCallInput<"ui.slot">["badge"]>;
+type Schema = { safeParse(v: unknown): { success: boolean; data?: unknown; error?: unknown } };
+
+const crossVm = (v: unknown) => JSON.parse(JSON.stringify(v === undefined ? null : v));
+
+/**
+ * A stand-in for Deplo that runs a worker in this process: it checks permissions, inputs and
+ * the calls of a run as Deplo does, keeps the storage in memory and answers from `answers`.
+ * It is not the sandbox: the worker's time and memory limits do not apply here.
+ */
+export class FakeHost {
+  /** Every call of the last run. */
+  calls: MadeCall[] = [];
+  readonly toasts: HostCallInput<"ui.toast">[] = [];
+  /** The badge on each app, by its id. */
+  readonly badges = new Map<string, Badge>();
+  /** The key-value storage. */
+  readonly storage = new Map<string, unknown>();
+  worker: Record<string, Record<string, (input: unknown) => unknown> | undefined>;
+  settings: Record<string, string>;
+  answers: Answers;
+  manifest: Manifest;
+  private readonly tables;
+  private readonly send;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  constructor(o: HostOptions) {
+    const m = parseManifest(o.manifest);
+    if (!m.ok) throw new Error(`manifest.json is invalid:\n  ${m.errors.join("\n  ")}`);
+    const db = o.db === undefined ? null : parseDbSchema(o.db);
+    if (db && !db.ok) throw new Error(`db/schema.json is invalid:\n  ${db.errors.join("\n  ")}`);
+    this.manifest = m.manifest;
+    this.tables = new Tables(db?.schema);
+    this.worker = (o.worker ?? {}) as FakeHost["worker"];
+    this.settings = o.settings ?? {};
+    this.answers = o.answers ?? {};
+    this.send = o.fetch;
+  }
+
+  /** A click: runs one of the manifest's actions as a person. */
+  async call<T = unknown>(fn: string, input: unknown = {}): Promise<T> {
+    if (!Object.hasOwn(this.manifest.actions ?? {}, fn))
+      throw new DeploError("FORBIDDEN", `"${fn}" is not in the manifest's actions.`);
+    return this.run("functions", fn, input, true) as Promise<T>;
+  }
+
+  /** What one of the manifest's schedules runs. */
+  async schedule<T = unknown>(id: string): Promise<T> {
+    if (!this.manifest.schedules?.some((s) => s.id === id))
+      throw new DeploError("NOT_FOUND", `"${id}" is not in the manifest's schedules.`);
+    return this.run("schedules", id, null) as Promise<T>;
+  }
+
+  /** Delivers an event the manifest subscribes to. */
+  async event(event: EventName, ids: Partial<Omit<EventPayload, "event">> = {}): Promise<void> {
+    if (!this.manifest.permissions.includes(`events.subscribe: ${event}`))
+      throw new DeploError("NOT_FOUND", `The manifest does not subscribe to "${event}".`);
+    const none = { teamId: null, appId: null, serverId: null };
+    await this.run("events", event, { event, at: new Date().toISOString(), ...none, ...ids });
+  }
+
+  /** A request to one of the manifest's webhooks. */
+  async webhook(id: string, request: Partial<WebhookRequest> = {}): Promise<void> {
+    if (!this.manifest.webhooks?.some((w) => w.id === id))
+      throw new DeploError("NOT_FOUND", `"${id}" is not in the manifest's webhooks.`);
+    await this.run("webhooks", id, {
+      method: "POST",
+      headers: {},
+      query: {},
+      body: "",
+      ...request,
+    });
+  }
+
+  // One run at a time, as Deplo does.
+  private run(group: string, name: string, input: unknown, click = false): Promise<unknown> {
+    const turn = this.queue.then(async () => {
+      const handler = this.worker[group]?.[name];
+      if (typeof handler !== "function")
+        throw new DeploError("UNAVAILABLE", `The worker exports no ${group}["${name}"].`);
+      this.calls = [];
+      const host = { call: (action: string, sent: unknown) => this.answer(action, sent, click) };
+      (globalThis as { __deplo?: unknown }).__deplo = host;
+      return crossVm(await handler(crossVm(input)));
+    });
+    this.queue = turn.catch(() => {});
+    return turn;
+  }
+
+  private async answer(action: string, sent: unknown, click: boolean): Promise<unknown> {
+    const made: MadeCall = { action, input: crossVm(sent ?? {}) };
+    this.calls.push(made);
+    try {
+      return crossVm(await this.judged(made, click));
+    } catch (e) {
+      made.error = (e as { code?: string }).code ?? "INTERNAL";
+      throw e;
+    }
+  }
+
+  private async judged({ action, input }: MadeCall, click: boolean): Promise<unknown> {
+    if (this.calls.length > CALLS_PER_RUN)
+      throw new DeploError("RATE_LIMITED", `over ${CALLS_PER_RUN} calls in one run`);
+    const granted = (p: string) => this.manifest.permissions.includes(p);
+    const storage = Object.hasOwn(STORAGE_CALLS, action) ? (action as StorageCall) : null;
+    // These two are judged by their own rule, below.
+    const own = action === "settings.read" || action === "net.fetch";
+    const permission =
+      action === "ui.slot"
+        ? `ui.slot: ${String(input.slot)}`
+        : storage
+          ? STORAGE_CALLS[storage]
+          : action;
+    if (!own && !granted(permission))
+      throw new DeploError("FORBIDDEN", `The manifest does not declare "${permission}".`);
+
+    const schemas: Record<string, Schema> = { ...hostInputs, ...storageInputs, ...writeInputs };
+    const parsed = Object.hasOwn(schemas, action) ? schemas[action]?.safeParse(input) : null;
+    if (parsed && !parsed.success)
+      throw new DeploError("BAD_INPUT", `${action}: ${(parsed.error as Error).message}`);
+    const value = (parsed?.data ?? input) as never;
+    if (storage) return this.stored(storage, value);
+    if (action === "settings.read") return this.setting((value as { name: string }).name);
+    if (action === "net.fetch") return this.fetched(value);
+    if (action === "ui.toast") {
+      if (!click) throw new DeploError("BAD_INPUT", "There is no person to show a toast to.");
+      this.toasts.push(value);
+      return null;
+    }
+    if (action === "ui.slot") {
+      const { appId, badge } = value as HostCallInput<"ui.slot">;
+      if (badge) this.badges.set(appId, badge);
+      else this.badges.delete(appId);
+      return null;
+    }
+    return this.given(action, value);
+  }
+
+  private given(action: string, input: unknown): unknown {
+    if (!Object.hasOwn(this.answers, action))
+      throw new DeploError("UNAVAILABLE", `This host has no answer for "${action}": give it one.`);
+    const a = this.answers[action];
+    return typeof a === "function" ? a(input) : a;
+  }
+
+  private setting(name: string): string | null {
+    if (!Object.hasOwn(this.manifest.settings ?? {}, name))
+      throw new DeploError("BAD_INPUT", `"${name}" is not in the manifest's settings.`);
+    return this.settings[name] || null;
+  }
+
+  private stored(call: StorageCall, input: never): unknown {
+    if (call === "storage.read") {
+      const { key } = input as { key: string };
+      return this.storage.get(key) ?? null;
+    }
+    if (call === "storage.write") {
+      const { key, value } = input as { key: string; value: unknown };
+      this.storage.set(key, value);
+      return null;
+    }
+    return this.tables[call.slice("storage.".length) as "select"](input);
+  }
+
+  private async fetched(input: HostCallInput<"net.fetch">): Promise<unknown> {
+    if (!fetchDestination(this.manifest.permissions, input.url, this.settings))
+      throw new DeploError("FORBIDDEN", `The manifest does not let it reach ${input.url}.`);
+    if (!this.send) return this.given("net.fetch", input);
+    const { url, method, headers, body } = input;
+    const res = await this.send(url, { method, headers, body, redirect: "manual" }).catch((e) => {
+      throw new DeploError("UNAVAILABLE", `The request failed: ${(e as Error).message}`);
+    });
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    return {
+      status: res.status,
+      headers: Object.fromEntries(res.headers),
+      body: new TextDecoder().decode(bytes.subarray(0, FETCH_LIMITS.responseBytes)),
+      truncated: bytes.length > FETCH_LIMITS.responseBytes,
+    } satisfies FetchResponse;
+  }
+}
