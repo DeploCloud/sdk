@@ -101,6 +101,99 @@ test("a theme update is applied and reaches the listeners until they unsubscribe
   expect(ui.theme.mode).toBe("dark");
 });
 
+/** A `<select>` with the few members the page API reads. */
+function fakeSelect(over: object = {}) {
+  const option = (label: string, more: object = {}) => ({
+    label,
+    hidden: false,
+    disabled: false,
+    selected: false,
+    parentElement: null,
+    ...more,
+  });
+  const fired: string[] = [];
+  const select = {
+    tagName: "SELECT",
+    disabled: false,
+    multiple: false,
+    size: 0,
+    labels: [{ cloneNode: () => ({ textContent: " App ", querySelector: () => null }) }],
+    options: [
+      option("Web", { selected: true }),
+      option("Secret", { hidden: true }),
+      option("Demo", { parentElement: { tagName: "OPTGROUP", label: "Off", disabled: true } }),
+      option("Docs"),
+    ],
+    getAttribute: () => null,
+    getBoundingClientRect: () => ({ x: 1, y: 2, width: 3, height: 4 }),
+    focus: () => fired.push("focus"),
+    dispatchEvent: (e: Event) => fired.push(e.type),
+    ...over,
+  };
+  return { select, fired };
+}
+
+test("a select opens Deplo's dropdown and takes what was picked there", async () => {
+  const sent: PageMessage[] = [];
+  let picked: number | null = 2;
+  fakeShell(
+    (m, reply) => {
+      sent.push(m);
+      reply({ type: "result", id: (m as { id: number }).id, ok: true, value: picked });
+    },
+    { dropdowns: true },
+  );
+  const on = new Map<string, (e: object) => void>();
+  Object.assign(g.document as object, {
+    addEventListener: (type: string, fn: (e: object) => void) => on.set(type, fn),
+  });
+  g.matchMedia = () => ({ matches: false });
+  await defineUI();
+  const fire = async (type: string, target: object, over: object = {}) => {
+    let prevented = false;
+    on.get(type)?.({ target, preventDefault: () => (prevented = true), ...over });
+    await Bun.sleep(10);
+    return prevented;
+  };
+
+  const { select, fired } = fakeSelect();
+  expect(await fire("mousedown", select, { button: 0 })).toBe(true);
+  expect(sent).toEqual([
+    {
+      type: "dropdown",
+      id: 1,
+      options: [
+        { label: "Web" },
+        { label: "Demo", disabled: true, group: "Off" },
+        { label: "Docs" },
+      ],
+      selected: 0,
+      label: "App",
+      rect: { x: 1, y: 2, width: 3, height: 4 },
+    },
+  ]);
+  expect(select.options[3]?.selected).toBe(true);
+  expect(fired).toEqual(["focus", "input", "change"]);
+
+  picked = null;
+  const closed = fakeSelect();
+  expect(await fire("keydown", closed.select, { key: "Enter" })).toBe(true);
+  expect(closed.fired).toEqual(["focus"]);
+
+  sent.length = 0;
+  for (const [type, target, over] of [
+    ["keydown", select, { key: "a" }],
+    ["mousedown", select, { button: 2 }],
+    ["mousedown", select, { button: 0, defaultPrevented: true }],
+    ["mousedown", fakeSelect({ multiple: true }).select, { button: 0 }],
+    ["mousedown", fakeSelect({ size: 4 }).select, { button: 0 }],
+    ["mousedown", { tagName: "INPUT" }, { button: 0 }],
+  ] as const)
+    expect(await fire(type, target, over)).toBe(false);
+  expect(sent).toEqual([]);
+  delete g.matchMedia;
+});
+
 test("outside Deplo it fails at once with UNAVAILABLE", async () => {
   const self: Record<string, unknown> = {};
   self.parent = self;

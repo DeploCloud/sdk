@@ -1,7 +1,9 @@
+import { drawDropdowns } from "./dropdown.js";
 import {
   type Brand,
   type CallMessage,
   type ConnectMessage,
+  type DropdownMessage,
   type ErrorCode,
   type InitMessage,
   type NavigateMessage,
@@ -86,6 +88,18 @@ export function defineUI(): Promise<UI> {
         }
         applyTheme(data.theme);
         ui = makeUI(data);
+        if (data.dropdowns)
+          drawDropdowns(
+            (message) =>
+              new Promise((done) => {
+                const id = nextId++;
+                pending.set(id, (r) => {
+                  pending.delete(id);
+                  done(r.ok ? r.value : null);
+                });
+                port1.postMessage({ type: "dropdown", id, ...message } satisfies DropdownMessage);
+              }),
+          );
         resolve(ui);
       }
     };

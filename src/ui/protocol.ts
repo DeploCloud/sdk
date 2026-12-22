@@ -78,6 +78,8 @@ export interface InitMessage {
   messages: Record<string, string>;
   /** The app whose page the person came from, when a slot opened this one. */
   appId?: string;
+  /** This Deplo draws the list of a page's `<select>`; an older one does not say. */
+  dropdowns?: true;
 }
 
 /** Page to Shell: run one of the extension's own functions, as the user who opened the page. */
@@ -94,7 +96,25 @@ export interface NavigateMessage {
   path: string;
 }
 
-/** Shell to page: the answer to the call with the same id. */
+export interface DropdownOption {
+  label: string;
+  disabled?: boolean;
+  /** The label of its `<optgroup>`. */
+  group?: string;
+}
+
+/** Page to Shell: open Deplo's own dropdown at `rect`, in the page's viewport. The answer is a `result`. */
+export interface DropdownMessage {
+  type: "dropdown";
+  id: number;
+  options: DropdownOption[];
+  /** Index in `options`; -1 when none is. */
+  selected: number;
+  label: string;
+  rect: { x: number; y: number; width: number; height: number };
+}
+
+/** Shell to page: the answer to the call or the dropdown with the same id; for a dropdown, the index picked or null. */
 export type ResultMessage =
   | { type: "result"; id: number; ok: true; value: unknown }
   | { type: "result"; id: number; ok: false; error: { code: ErrorCode; message: string } };
@@ -105,5 +125,5 @@ export interface ThemeMessage {
   theme: Theme;
 }
 
-export type PageMessage = CallMessage | NavigateMessage;
+export type PageMessage = CallMessage | NavigateMessage | DropdownMessage;
 export type ShellMessage = InitMessage | ResultMessage | ThemeMessage;
