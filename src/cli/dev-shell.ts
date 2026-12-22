@@ -44,12 +44,14 @@ export const SHELL = `<!doctype html>
   ["dodgerblue", "green", "hotpink", "orange", "teal"].forEach((c, i) => { vars["--chart-" + (i + 1)] = c; });
   const theme = () => ({ mode: $("mode").value, vars });
 
+  // As Deplo does: a toast or a badge that is a key of the locales shows its message.
+  const said = (text) => locales[$("lang").value]?.[text] ?? locales.en?.[text] ?? text;
   async function run(kind, name, input) {
     const answer = await fetch("/run", { method: "POST", headers: { "x-deplo-dev": "1" }, body: JSON.stringify({ kind, name, input }) }).then((r) => r.json());
     const lines = answer.calls.map((c) => c.action + " " + JSON.stringify(c.input) + (c.error ? "  -> " + c.error : ""));
-    const toasts = answer.toasts.map((t) => "toast (" + t.kind + "): " + t.message);
+    const toasts = answer.toasts.map((t) => "toast (" + t.kind + "): " + said(t.message));
     $("log").textContent = [kind + " " + name, ...lines, ...toasts, JSON.stringify(answer.result, null, 2)].join("\\n");
-    $("badges").textContent = answer.badges.map(([app, b]) => app + ": " + b.label + " (" + b.tone + ")").join("\\n") || "none";
+    $("badges").textContent = answer.badges.map(([app, b]) => app + ": " + said(b.label) + " (" + b.tone + ")").join("\\n") || "none";
     return answer.result;
   }
   const button = (kind, name) => {

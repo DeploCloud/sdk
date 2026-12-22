@@ -58,12 +58,18 @@ export const hostInputs = {
       .refine((b) => bytes(b) <= FETCH_LIMITS.requestBytes, "is over 256 KB")
       .optional(),
   }),
-  /** A toast for the person whose click runs the worker; without one it is BAD_INPUT. */
+  /**
+   * A toast for the person whose click runs the worker; without one it is BAD_INPUT. A message
+   * that is a key of the package's locales is shown in the person's language.
+   */
   "ui.toast": z.strictObject({
     message: z.string().trim().min(1).max(200),
     kind: z.enum(["success", "error", "info"]).default("info"),
   }),
-  /** The badge the extension shows on one app, kept until it changes; null removes it. */
+  /**
+   * The badge the extension shows on one app, kept until it changes; null removes it. A label
+   * that is a key of the package's locales is shown in each person's language.
+   */
   "ui.slot": z.strictObject({
     slot: z.enum(SLOTS),
     appId: z.string().min(1).max(100),
