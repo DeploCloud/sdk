@@ -77,6 +77,7 @@ export {
   type Environment,
   type EnvVar,
   type Folder,
+  type MonitoringSettings,
   type NotificationChannel,
   type Project,
   type Registry,

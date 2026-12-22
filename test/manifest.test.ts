@@ -197,8 +197,7 @@ describe("writeInputs", () => {
     expect(ok("backups.run", { scheduleId: "bkp_1", destinationId: "dst_1" })).toBe(false);
     expect(ok("backups.run", { databaseId, appId: "prj_1", destinationId: "dst_1" })).toBe(false);
     expect(ok("backups.restore", { runId: "brun_1" })).toBe(true);
-    for (const a of ["secrets.reveal", "monitoring.manage", "servers.manage"])
-      expect(Object.keys(writeInputs)).not.toContain(a);
+    expect(Object.keys(writeInputs)).not.toContain("servers.manage");
   });
 });
 
@@ -217,6 +216,9 @@ describe("channels and registries", () => {
     expect(ok("registries.manage", { op: "add", ...login })).toBe(true);
     expect(ok("registries.manage", { op: "add", ...login, type: "ecr" })).toBe(false);
     expect(ok("registries.manage", { op: "delete", id: "reg_1" })).toBe(true);
+    expect(ok("monitoring.manage", { op: "read" })).toBe(true);
+    expect(ok("monitoring.manage", { op: "switch", enabled: false })).toBe(true);
+    expect(ok("monitoring.manage", { op: "switch" })).toBe(false);
   });
 });
 

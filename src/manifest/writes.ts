@@ -436,6 +436,11 @@ export const writeInputs = {
     }),
     z.strictObject({ op: z.literal("delete"), ...team, id }),
   ]),
+  /** The panel's "save metrics" switch: one for every team, and off drops the history kept so far. */
+  "monitoring.manage": z.discriminatedUnion("op", [
+    z.strictObject({ op: z.literal("read"), ...team }),
+    z.strictObject({ op: z.literal("switch"), ...team, enabled: z.boolean() }),
+  ]),
 } as const;
 
 export type WriteAction = keyof typeof writeInputs;
@@ -602,6 +607,11 @@ export interface Registry {
   createdAt: string;
 }
 
+/** Whether Deplo keeps the metrics history of servers, apps and databases. */
+export interface MonitoringSettings {
+  saveMetrics: boolean;
+}
+
 /** What a console command printed, as the panel's console shows it. */
 export interface ConsoleOutput {
   output: string;
@@ -649,4 +659,5 @@ export interface WriteOutputs {
   "backups.delete": null;
   "notifications.manage": NotificationChannel | NotificationChannel[] | null;
   "registries.manage": Registry[] | null;
+  "monitoring.manage": MonitoringSettings;
 }
