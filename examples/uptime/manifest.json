@@ -3,7 +3,7 @@
   "slug": "uptime",
   "name": "Uptime",
   "description": "Checks every minute that your apps are up, and alerts on Slack when one goes down.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": {
     "name": "DeploCloud",
     "url": "https://deplo.build"
