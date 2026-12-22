@@ -76,6 +76,8 @@ export interface InitMessage {
   brand: Brand;
   /** The package's locales/<lang>.json, as the Shell picked it. */
   messages: Record<string, string>;
+  /** The app whose page the person came from, when a slot opened this one. */
+  appId?: string;
 }
 
 /** Page to Shell: run one of the extension's own functions, as the user who opened the page. */
@@ -84,6 +86,12 @@ export interface CallMessage {
   id: number;
   fn: string;
   input: unknown;
+}
+
+/** Page to Shell: show another page of this extension, one its manifest declares. */
+export interface NavigateMessage {
+  type: "navigate";
+  path: string;
 }
 
 /** Shell to page: the answer to the call with the same id. */
@@ -97,5 +105,5 @@ export interface ThemeMessage {
   theme: Theme;
 }
 
-export type PageMessage = CallMessage;
+export type PageMessage = CallMessage | NavigateMessage;
 export type ShellMessage = InitMessage | ResultMessage | ThemeMessage;

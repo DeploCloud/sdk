@@ -14,7 +14,10 @@ afterEach(() => {
 });
 
 /** A fake document and a fake Shell answering on the port the page sends. */
-function fakeShell(answer: (m: PageMessage, reply: (m: ShellMessage) => void) => void) {
+function fakeShell(
+  answer: (m: PageMessage, reply: (m: ShellMessage) => void) => void,
+  extra: Partial<InitMessage> = {},
+) {
   const vars = new Map<string, string>();
   const classes = new Set<string>();
   const root = {
@@ -30,6 +33,7 @@ function fakeShell(answer: (m: PageMessage, reply: (m: ShellMessage) => void) =>
     theme: { mode: "dark", vars: { "--background": "#000", "--primary": "#ededed" } },
     brand: { name: "Acme Deplo", logoUrl: "https://deplo.example/logo.svg" },
     messages: { hello: "Ciao {name}", plain: "{name} resta" },
+    ...extra,
   };
   g.window = {
     parent: {
@@ -59,6 +63,7 @@ test("connects, applies the theme and translates with a fallback to the key", as
 
 test("a call resolves its value or rejects with the Shell's code", async () => {
   fakeShell((m, reply) => {
+    if (m.type !== "call") return;
     if (m.fn === "ok") reply({ type: "result", id: m.id, ok: true, value: { echo: m.input } });
     else
       reply({ type: "result", id: m.id, ok: false, error: { code: "FORBIDDEN", message: "no" } });
@@ -68,6 +73,16 @@ test("a call resolves its value or rejects with the Shell's code", async () => {
   const e = await ui.call("nope").catch((x: DeploError) => x);
   expect(e).toBeInstanceOf(DeploError);
   expect(e).toMatchObject({ code: "FORBIDDEN" });
+});
+
+test("a page sends the path it wants shown, and knows the app a slot opened it from", async () => {
+  const sent: PageMessage[] = [];
+  fakeShell((m) => sent.push(m), { appId: "prj_1" });
+  const ui = await defineUI();
+  expect(ui.appId).toBe("prj_1");
+  ui.navigate("/settings");
+  await Bun.sleep(10);
+  expect(sent).toEqual([{ type: "navigate", path: "/settings" }]);
 });
 
 test("a theme update is applied and reaches the listeners until they unsubscribe", async () => {

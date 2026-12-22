@@ -3,6 +3,8 @@ import {
   type CallMessage,
   type ConnectMessage,
   type ErrorCode,
+  type InitMessage,
+  type NavigateMessage,
   PROTOCOL_VERSION,
   type ShellMessage,
   type Theme,
@@ -31,10 +33,14 @@ export interface UI {
   /** The current theme, already applied to the document. */
   readonly theme: Theme;
   readonly brand: Brand;
+  /** The app whose page the person came from, when a slot opened this page. */
+  readonly appId?: string;
   /** The message for `key` in the user's language, `{name}` replaced from `vars`; the key itself when missing. */
   t(key: string, vars?: Record<string, string | number>): string;
   /** Runs one of this extension's functions; rejects with a DeploError. */
   call<T = unknown>(fn: string, input?: unknown): Promise<T>;
+  /** Shows another page of this extension: `path` is one of the manifest's ui.pages. */
+  navigate(path: string): void;
   /** Called after each theme change is applied; returns the unsubscribe. */
   onTheme(listener: (theme: Theme) => void): () => void;
 }
@@ -79,20 +85,22 @@ export function defineUI(): Promise<UI> {
           return;
         }
         applyTheme(data.theme);
-        ui = makeUI(data.lang, data.theme, data.brand, data.messages);
+        ui = makeUI(data);
         resolve(ui);
       }
     };
 
-    const makeUI = (
-      lang: string,
-      theme: Theme,
-      brand: Brand,
-      messages: Record<string, string>,
-    ): UI & { theme: Theme } => ({
+    const makeUI = ({
       lang,
       theme,
       brand,
+      messages,
+      appId,
+    }: InitMessage): UI & { theme: Theme } => ({
+      lang,
+      theme,
+      brand,
+      appId,
       t: (key, vars = {}) =>
         (messages[key] ?? key).replace(/\{(\w+)\}/g, (all, name: string) =>
           name in vars ? String(vars[name]) : all,
@@ -112,6 +120,7 @@ export function defineUI(): Promise<UI> {
           });
           port1.postMessage({ type: "call", id, fn, input } satisfies CallMessage);
         }),
+      navigate: (path) => port1.postMessage({ type: "navigate", path } satisfies NavigateMessage),
       onTheme: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);
