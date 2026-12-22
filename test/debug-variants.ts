@@ -93,8 +93,27 @@ export const variants: Variant[] = [
       m.permissions.push("net.fetch.configurable: greeting");
     },
   ),
-  manifest("an invalid event name", /not a valid events.subscribe name/, (m) => {
-    m.permissions.push("events.subscribe: Deployment Succeeded");
+  manifest("an event Deplo does not have", /is not an event of Deplo/, (m) => {
+    m.permissions.push("events.subscribe: app.teleported");
+  }),
+  manifest("a slot Deplo does not have", /is not a slot of Deplo/, (m) => {
+    m.permissions.push("ui.slot: app.header");
+  }),
+  // schema.ts: slots and webhooks
+  manifest("a slot without its permission", /needs both its slots entry and the/, (m) => {
+    m.permissions = m.permissions.filter((p) => !p.startsWith("ui.slot"));
+  }),
+  manifest("a slot action on a function it lacks", /"debug.nothing" is not one of actions/, (m) => {
+    m.slots?.["app.sidebar"]?.actions?.push({ label: "x", function: "debug.nothing" });
+  }),
+  manifest("a slot action on a page it lacks", /"\/nowhere" is not one of ui.pages/, (m) => {
+    m.slots?.["app.sidebar"]?.actions?.push({ label: "x", page: "/nowhere" });
+  }),
+  manifest("a duplicate webhook", /webhook "incoming" is declared twice/, (m) => {
+    m.webhooks?.push({ id: "incoming", label: "Again" });
+  }),
+  manifest("a webhook without a worker", /webhooks need a worker/, (m) => {
+    delete m.worker;
   }),
   manifest("too many net.fetch destinations", /at most 5 outbound destinations/, (m) => {
     for (const h of ["a", "b", "c", "d"]) m.permissions.push(`net.fetch: ${h}.example.org`);
@@ -434,6 +453,8 @@ export const variants: Variant[] = [
     reason: /dist\/ needs a ui section/,
     manifest: (m) => {
       delete (m as Partial<Manifest>).ui;
+      delete m.slots;
+      m.permissions = m.permissions.filter((p) => !p.startsWith("ui.slot"));
     },
   },
   {
@@ -448,6 +469,7 @@ export const variants: Variant[] = [
     reason: /worker\/ needs a worker section/,
     manifest: (m) => {
       delete (m as Partial<Manifest>).worker;
+      delete m.webhooks;
     },
   },
   ...dbVariants(),

@@ -52,11 +52,14 @@ function mount(ui: UI) {
       );
       counts.append(item);
     }
+    const trigger = t(`ui.trigger.${report.trigger}`);
     say(
-      t("ui.status", {
-        trigger: t(`ui.trigger.${report.trigger}`),
-        finishedAt: new Date(report.finishedAt).toLocaleString(ui.lang),
-      }),
+      report.finishedAt
+        ? t("ui.status", {
+            trigger,
+            finishedAt: new Date(report.finishedAt).toLocaleString(ui.lang),
+          })
+        : t("ui.open", { trigger }),
     );
     const table = el("table");
     const head = table.createTHead().insertRow();
@@ -74,11 +77,11 @@ function mount(ui: UI) {
     body.append(scroll);
   }
 
-  async function load(fn: string, busy: string, failed: string) {
+  async function load(busy: string, failed: string, work: () => Promise<void>) {
     run.disabled = refresh.disabled = true;
     say(t(busy));
     try {
-      render(await ui.call<Report | null>(fn));
+      await work();
     } catch (e) {
       const code = e instanceof DeploError ? e.code : "INTERNAL";
       say(t(failed, { reason: t(`ui.errors.${code}`) }), true);
@@ -87,8 +90,18 @@ function mount(ui: UI) {
     }
   }
 
-  const loadReport = () => load("debug.report", "ui.loading", "ui.failed");
-  run.onclick = () => load("debug.run", "ui.running", "ui.runFailed");
+  const loadReport = () =>
+    load("ui.loading", "ui.failed", async () => render(await ui.call("debug.report")));
+  // One stage a call, each inside the worker's 10 seconds; the report grows in between.
+  run.onclick = () =>
+    load("ui.running", "ui.runFailed", async () => {
+      let report = await ui.call<Report>("debug.run", { fresh: true });
+      render(report);
+      while (!report.finishedAt) {
+        report = await ui.call<Report>("debug.run", { fresh: false });
+        render(report);
+      }
+    });
   refresh.onclick = loadReport;
   loadReport();
 }

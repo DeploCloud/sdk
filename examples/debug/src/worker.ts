@@ -1,5 +1,14 @@
 // Calls every catalog action on resources the suite creates itself, then deletes them.
-import type { WriteAction, WriteInput, WriteOutputs } from "@deplocloud/sdk/manifest";
+import type {
+  EventPayload,
+  HostCall,
+  HostCallInput,
+  Registry,
+  WebhookRequest,
+  WriteAction,
+  WriteInput,
+  WriteOutputs,
+} from "@deplocloud/sdk/manifest";
 
 declare global {
   var __deplo: { call(action: string, input: object): Promise<unknown> };
@@ -18,19 +27,23 @@ export interface Check {
 export interface Report {
   trigger: string;
   startedAt: string;
-  finishedAt: string;
+  /** null while stages are left to run. */
+  finishedAt: string | null;
   checks: Check[];
 }
 
 type Created = { id: string } | undefined;
 // How to delete one thing the suite created, kept until it is gone.
 type Leftover = { name: string; action: string; input: Record<string, unknown> };
+/** What one stage leaves to the next: each runs in a fresh VM. */
+interface Progress {
+  stage: number;
+  tries: number;
+  tag: string;
+  ids: Record<string, string>;
+}
 
-let made = 0;
-const call = (action: string, input: object) => {
-  made++;
-  return globalThis.__deplo.call(action, input);
-};
+const call = (action: string, input: object) => globalThis.__deplo.call(action, input);
 const brief = (v: unknown) => (v === undefined ? undefined : JSON.stringify(v).slice(0, 300));
 const codeOf = (e: unknown) => (e as { code?: string }).code;
 const reason = (e: unknown) => {
@@ -41,136 +54,174 @@ const reason = (e: unknown) => {
 
 // Every key this extension writes to its own storage.
 const REPORT = "report";
-const LAST_RUN = "lastRun";
+const PROGRESS = "progress";
 const LEFTOVERS = "leftovers";
-// Deplo stops a run at 10 s and at its 101st call: the wait for a deploy keeps inside both,
-// leaving the calls the suite makes after it.
-const WAIT_MS = 7_000;
-const CALLS = 100;
-const AFTER_WAIT = 29;
+// Deplo stops a run at 10 s: a stage waits for a deploy this long, and the next call goes on waiting.
+const WAIT_MS = 5_000;
+const WAIT_TRIES = 12;
+// A read answers in a few milliseconds and there is no timer: this keeps a wait inside the 100 calls.
+const WAIT_READS = 60;
+// Events keep arriving after a suite ends: the report stops growing here.
+const MAX_CHECKS = 300;
 // The one table of db/schema.json.
 const PROBES = "probes";
 
-async function suite(trigger: string): Promise<Report> {
-  const checks: Check[] = [];
-  const startedAt = new Date().toISOString();
+class Suite {
+  readonly started = Date.now();
+  constructor(
+    readonly report: Report,
+    readonly progress: Progress,
+    private leftovers: Leftover[],
+  ) {}
+
+  get ids() {
+    return this.progress.ids;
+  }
+  note(check: Check) {
+    this.report.checks.push(check);
+  }
+
   // A falsy input means a resource it depends on was never created: recorded, never sent.
   // `refused` is the code Deplo answers by design here: that refusal is the expected result.
-  const step = async (
-    action: string,
-    input: object | undefined | false,
-    refused?: string,
-  ): Promise<Created> => {
+  async step(action: string, input: object | undefined | false, refused?: string) {
     if (!input) {
-      checks.push({ action, state: "skipped", error: "a resource it needs was not created" });
+      this.note({ action, state: "skipped", error: "a resource it needs was not created" });
       return undefined;
     }
     try {
       const value = await call(action, input);
-      checks.push({ action, state: "ok", value: brief(value) });
+      this.note({ action, state: "ok", value: brief(value) });
       return value as Created;
     } catch (e) {
-      if (refused && codeOf(e) === refused) {
-        checks.push({ action, state: "ok", value: `expected refusal: ${reason(e)}` });
-        return undefined;
-      }
-      const state = codeOf(e) === "UNAVAILABLE" ? "unavailable" : "error";
-      checks.push({ action, state, error: reason(e) });
+      if (refused && codeOf(e) === refused)
+        this.note({ action, state: "ok", value: `expected refusal: ${reason(e)}` });
+      else
+        this.note({
+          action,
+          state: codeOf(e) === "UNAVAILABLE" ? "unavailable" : "error",
+          error: reason(e),
+        });
       return undefined;
     }
-  };
-  // A deploy runs behind its answer: re-read until running, within what is left of the run.
-  const waitRunning = async (input: { appId: string } | undefined | false) => {
-    if (!input) return step("apps.read", input);
-    let status = "unknown";
-    let reads = 0;
-    while (made < CALLS - AFTER_WAIT && Date.now() - started < WAIT_MS) {
-      reads++;
-      try {
-        status = ((await call("apps.read", input)) as { status?: string }).status ?? "unknown";
-      } catch (e) {
-        checks.push({ action: "apps.read", state: "error", error: reason(e) });
-        return;
-      }
-      if (status === "running" || status === "error") break;
-    }
-    const waited = `${status} after ${reads} reads in ${Date.now() - started} ms of the run`;
-    if (status === "running") checks.push({ action: "apps.read", state: "ok", value: waited });
-    else if (status === "error")
-      checks.push({ action: "apps.read", state: "error", error: waited });
-    // The run's time ran out before the deploy: what follows may fail for that reason alone.
-    else checks.push({ action: "apps.read", state: "skipped", error: `still ${waited}` });
-  };
-  const write = <A extends WriteAction>(action: A, input: WriteInput<A> | undefined | false) =>
-    step(action, input) as Promise<Extract<WriteOutputs[A], object> | undefined>;
-  const started = Date.now();
-  made = 0;
-  const page = { limit: 200, offset: 0 };
-  const tag = `debug-${Date.now().toString(36)}`;
-
-  // An interrupted run left these behind: only what the suite itself recorded, never anything else.
-  const left = ((await call("storage.read", { key: LEFTOVERS })) as Leftover[] | null) ?? [];
-  const kept: Leftover[] = [];
-  for (const l of [...left].reverse()) {
-    try {
-      await call(l.action, l.input);
-      checks.push({ action: l.action, state: "ok", value: `leftover ${l.name} deleted` });
-    } catch (e) {
-      if (codeOf(e) === "NOT_FOUND") continue;
-      kept.push(l);
-      checks.push({ action: l.action, state: "error", error: `leftover ${l.name}: ${reason(e)}` });
-    }
   }
-  const leftovers = new Map<string, Leftover>(
-    kept.reverse().map((l) => [JSON.stringify(l.input), l]),
-  );
-  const save = () => call("storage.write", { key: LEFTOVERS, value: [...leftovers.values()] });
-  if (left.length) await save();
-  // Recorded as soon as it exists, so a run cut short still finds it next time.
-  const keep = async (name: string, action: string, input: object | undefined | false) => {
-    if (!input) return;
-    leftovers.set(JSON.stringify(input), { name, action, input: { ...input } });
-    await save();
-  };
-  const remove = async (action: string, input: object | undefined | false) => {
-    const before = checks.length;
-    await step(action, input);
-    if (input && checks[before]?.state === "ok") leftovers.delete(JSON.stringify(input));
-  };
 
-  // Reads, team-wide: values only, nothing is written.
-  await step("apps.list", page); // v1 §4
-  await step("team.read", {});
-  await step("members.read", page);
-  await step("servers.read", page);
-  await step("databases.list", page);
-  await step("domains.read", page);
-  await step("backups.read", page);
-  await step("activity.read", { limit: 50, offset: 0 });
+  write<A extends WriteAction>(action: A, input: WriteInput<A> | undefined | false) {
+    return this.step(action, input) as Promise<Extract<WriteOutputs[A], object> | undefined>;
+  }
+  host<C extends HostCall>(action: C, input: HostCallInput<C>) {
+    return this.step(action, input) as Promise<unknown>;
+  }
 
+  /** Remembers an id for the next stages and how to delete it: a run cut short still finds it. */
+  async keep(key: string, id: string | undefined, action: string, input: (id: string) => object) {
+    if (!id) return;
+    this.ids[key] = id;
+    this.leftovers.push({
+      name: `${this.progress.tag}-${key}`,
+      action,
+      input: input(id) as Record<string, unknown>,
+    });
+    await this.save();
+  }
+
+  /** Deletes what the suite recorded, newest first; what cannot go now is kept for the next run. */
+  async clean(only: (l: Leftover) => boolean, before: string) {
+    const kept: Leftover[] = [];
+    for (const l of [...this.leftovers].reverse()) {
+      if (!only(l)) {
+        kept.push(l);
+        continue;
+      }
+      try {
+        const value = await call(l.action, l.input);
+        this.note({
+          action: l.action,
+          state: "ok",
+          value: before ? `${before} ${l.name} deleted` : brief(value),
+        });
+      } catch (e) {
+        if (codeOf(e) === "NOT_FOUND") continue;
+        kept.push(l);
+        this.note({ action: l.action, state: "error", error: `${l.name}: ${reason(e)}` });
+      }
+    }
+    this.leftovers = kept.reverse();
+    await this.save();
+  }
+  save() {
+    return call("storage.write", { key: LEFTOVERS, value: this.leftovers });
+  }
+}
+
+const app = (s: Suite) => (s.ids.app ? { appId: s.ids.app } : undefined);
+const database = (s: Suite) => (s.ids.db ? { databaseId: s.ids.db } : undefined);
+
+/** Reads, storage, settings and the way out: nothing of Deplo is written. */
+async function reads(s: Suite) {
+  await s.clean(() => true, "leftover");
+  const page = { limit: 200, offset: 0 };
+  for (const action of ["apps.list", "members.read", "servers.read", "databases.list"])
+    await s.step(action, page);
+  await s.step("team.read", {});
+  await s.step("domains.read", page);
+  await s.step("backups.read", page);
+  await s.step("activity.read", { limit: 50, offset: 0 });
+
+  const id = s.progress.tag;
+  await s.step("storage.write", { key: "probe", value: id });
+  await s.step("storage.read", { key: "probe" });
+  const probe = { table: PROBES, where: { id } };
+  await s.step("storage.insert", {
+    table: PROBES,
+    rows: [{ id, attempts: 1, bytes: 0, ok: false, score: 0.5, note: null }],
+  });
+  await s.step("storage.select", {
+    table: PROBES,
+    where: { id, attempts: { gte: 1 } },
+    orderBy: [{ column: "created_at", direction: "desc" }],
+    limit: 1,
+  });
+  await s.step("storage.update", { ...probe, set: { ok: true, attempts: 2 } });
+  await s.step("storage.delete", probe);
+
+  await s.host("settings.read", { name: "greeting" });
+  await s.host("net.fetch", { url: "https://example.com/" });
+  const target = (await call("settings.read", { name: "webhookTarget" })) as string | null;
+  const token = (await call("settings.read", { name: "apiToken" })) as string | null;
+  if (target)
+    await s.host("net.fetch", {
+      url: target,
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ suite: id }),
+    });
+  else s.note({ action: "net.fetch", state: "skipped", error: "webhookTarget is not set" });
+}
+
+/** The resources the rest works on, and what needs no running container. */
+async function create(s: Suite) {
+  const { tag } = s.progress;
   // Created first, so the smallest engine Deplo offers provisions while the rest runs.
-  const db = await write("databases.create", { name: `${tag}-db`, type: "redis", version: "7" });
-  await keep(`${tag}-db`, "databases.delete", db && { databaseId: db.id });
+  const db = await s.write("databases.create", { name: `${tag}-db`, type: "redis", version: "7" });
+  await s.keep("db", db?.id, "databases.delete", (databaseId) => ({ databaseId }));
 
-  // Organization: the inputs of Deplo's MCP tools, typed by the SDK's writeInputs.
-  const folder = await write("folders.create", { name: `${tag}-folder` });
-  const folderId = folder && { id: folder.id };
-  await keep(`${tag}-folder`, "folders.delete", folderId);
-  await write("folders.organize", folderId && { ...folderId, name: `${tag}-folder-2` });
-  const project = await write("projects.create", { name: `${tag}-project` });
-  const projectId = project && { id: project.id };
-  await keep(`${tag}-project`, "projects.delete", projectId);
-  await write("projects.organize", projectId && { ...projectId, name: `${tag}-project-2` });
-  const env = await write(
+  const folder = await s.write("folders.create", { name: `${tag}-folder` });
+  await s.keep("folder", folder?.id, "folders.delete", (id) => ({ id }));
+  await s.write("folders.organize", folder && { id: folder.id, name: `${tag}-folder-2` });
+  const project = await s.write("projects.create", { name: `${tag}-project` });
+  await s.keep("project", project?.id, "projects.delete", (id) => ({ id }));
+  await s.write("projects.organize", project && { id: project.id, name: `${tag}-project-2` });
+  const env = await s.write(
     "environments.manage",
     project && { op: "create", projectId: project.id, name: `${tag}-env` },
   );
-  const envDelete = env && { op: "delete" as const, id: env.id };
-  await keep(`${tag}-env`, "environments.manage", envDelete);
-  await write("environments.manage", env && { op: "update", id: env.id, branch: "debug" });
+  await s.keep("env", env?.id, "environments.manage", (id) => ({ op: "delete", id }));
+  await s.write("environments.manage", env && { op: "update", id: env.id, branch: "debug" });
 
-  // App lifecycle: an image, deployed and driven through every state, deleted at the end.
-  const app = await write(
+  const made = await s.write(
     "apps.create",
     env && {
       name: `${tag}-app`,
@@ -179,42 +230,46 @@ async function suite(trigger: string): Promise<Report> {
       environmentId: env.id,
     },
   );
-  const appId = app && { appId: app.id };
-  await keep(`${tag}-app`, "apps.delete", appId);
-  await step("apps.read", appId); // v1 §4
-  await write("apps.configure", appId && { ...appId, autoDeploy: false });
-  await write("apps.move", appId && folder && { ...appId, folderId: folder.id });
+  await s.keep("app", made?.id, "apps.delete", (appId) => ({ appId }));
+  const appId = app(s);
+  await s.step("apps.read", appId);
+  await s.write("apps.configure", appId && { ...appId, autoDeploy: false });
+  await s.write("apps.move", appId && folder && { ...appId, folderId: folder.id });
 
   // Routing changes wait for a deploy in flight: domains and basic auth go before the first one.
-  const domain = await write(
+  const domain = await s.write(
     "domains.write",
     appId && { op: "add", ...appId, name: `${tag}.example.com` },
   );
   const domainId = domain && { id: domain.id };
-  await write("domains.write", domainId && { op: "update", ...domainId, securityHeaders: false });
-  await write("domains.write", domainId && { op: "verify", ...domainId });
-  await write("domains.delete", domainId);
-  const login = await write(
+  await s.write("domains.write", domainId && { op: "update", ...domainId, securityHeaders: false });
+  await s.write("domains.write", domainId && { op: "verify", ...domainId });
+  await s.write("domains.delete", domainId);
+  const password = `Debug-${tag}-9`;
+  const login = await s.write(
     "apps.basic_auth.write",
-    appId && { op: "add", ...appId, username: "debug", password: `Debug-${tag}-9` },
+    appId && { op: "add", ...appId, username: "debug", password },
   );
-  await write(
-    "apps.basic_auth.write",
-    login && { op: "update", id: login.id, password: `Debug-${tag}-8` },
-  );
-  await write("apps.basic_auth.write", login && { op: "remove", id: login.id });
+  await s.write("apps.basic_auth.write", login && { op: "update", id: login.id, password });
+  await s.write("apps.basic_auth.write", login && { op: "remove", id: login.id });
 
-  const first = await write("apps.deploy", appId);
-  // What needs no running container, while the deploy builds.
+  const deploy = await s.write("apps.deploy", appId);
+  if (deploy) s.ids.deployment = deploy.deploymentId;
+}
+
+/** What an app holds besides its container, while the deploy builds. */
+async function configure(s: Suite) {
+  const { tag } = s.progress;
+  const appId = app(s);
   const key = "DEBUG_SECRET";
-  const secret = await write("apps.env.write", appId && { op: "set", ...appId, key, value: tag });
+  const secret = await s.write("apps.env.write", appId && { op: "set", ...appId, key, value: tag });
   const secretId = secret && "id" in secret ? { id: secret.id } : undefined;
-  await write("apps.env.write", secretId && { op: "note", ...secretId, note: "debug suite" });
-  await write("apps.env.write", appId && { op: "import", ...appId, blob: "DEBUG_PLAIN=1" });
-  await step("apps.env.read", appId);
-  await step("secrets.reveal", appId && { ...appId, key });
-  await write("apps.env.delete", secretId);
-  const job = await write(
+  await s.write("apps.env.write", secretId && { op: "note", ...secretId, note: "debug suite" });
+  await s.write("apps.env.write", appId && { op: "import", ...appId, blob: "DEBUG_PLAIN=1" });
+  await s.step("apps.env.read", appId);
+  await s.step("secrets.reveal", appId && { ...appId, key });
+  await s.write("apps.env.delete", secretId);
+  const job = await s.write(
     "apps.crons.manage",
     appId && {
       op: "create",
@@ -224,23 +279,104 @@ async function suite(trigger: string): Promise<Report> {
       command: "sleep 30",
     },
   );
-  const jobId = job && "id" in job ? { id: job.id } : undefined;
-  await write("apps.crons.manage", jobId && { op: "update", ...jobId, schedule: "0 1 * * *" });
-  await write("apps.crons.manage", appId && { op: "switch", ...appId, enabled: true });
-  await write("apps.previews.manage", appId && { op: "settings", ...appId, enabled: false });
+  if (job && "id" in job) s.ids.job = job.id;
+  const jobId = s.ids.job ? { id: s.ids.job } : undefined;
+  await s.write("apps.crons.manage", jobId && { op: "update", ...jobId, schedule: "0 1 * * *" });
+  await s.write("apps.crons.manage", appId && { op: "switch", ...appId, enabled: true });
+  await s.write("apps.previews.manage", appId && { op: "settings", ...appId, enabled: false });
   const vuln = appId && { ...appId, vulnIds: [`${tag}-advisory`] };
-  await write("apps.security.ignore", vuln && { op: "ignore", ...vuln, days: 30 });
-  await write("apps.security.ignore", vuln && { op: "unignore", ...vuln });
-  await step("monitoring.manage", { enabled: true });
+  await s.write("apps.security.ignore", vuln && { op: "ignore", ...vuln, days: 30 });
+  await s.write("apps.security.ignore", vuln && { op: "unignore", ...vuln });
+  await s.step("monitoring.manage", { enabled: true });
+  if (appId)
+    await s.host("ui.slot", {
+      slot: "app.sidebar",
+      ...appId,
+      badge: { label: "Debug", tone: "success" },
+    });
+  else await s.step("ui.slot", undefined);
 
-  // The database's lifecycle runs behind its answers while the deploy is awaited below.
-  const databaseId = db && { databaseId: db.id };
-  await step("databases.read", databaseId);
-  await write("databases.configure", databaseId && { ...databaseId, name: `${tag}-db-2` });
-  await write("databases.console", databaseId && { ...databaseId, command: "redis-cli ping" });
-  await write("databases.stop", databaseId);
-  await write("databases.start", databaseId);
-  await write("databases.restart", databaseId);
+  const channel = await s.write("notifications.manage", {
+    op: "create",
+    kind: "webhook",
+    name: `${tag}-channel`,
+    enabled: false,
+    url: "https://example.com/debug",
+    events: ["deployment.failed"],
+  });
+  const channelId = channel && "id" in channel ? channel.id : undefined;
+  await s.keep("channel", channelId, "notifications.manage", (id) => ({ op: "delete", id }));
+  await s.write("notifications.manage", { op: "list" });
+  await s.write("registries.manage", {
+    op: "add",
+    name: `${tag}-registry`,
+    type: "generic",
+    registryUrl: "registry.example.com",
+    username: "debug",
+    password: tag,
+  });
+  // Deplo answers a new login with null: its id is in the list.
+  const logins = (await s.write("registries.manage", { op: "list" })) as Registry[] | undefined;
+  const mine = Array.isArray(logins) ? logins.find((r) => r.name === `${tag}-registry`) : undefined;
+  await s.keep("registry", mine?.id, "registries.manage", (id) => ({ op: "delete", id }));
+}
+
+/** Waits for the deploy, over more than one call if it takes longer than one: true once it is over. */
+async function running(s: Suite): Promise<boolean> {
+  const appId = app(s);
+  if (!appId) {
+    await s.step("apps.read", undefined);
+    return true;
+  }
+  let status = "unknown";
+  for (let i = 0; i < WAIT_READS && Date.now() - s.started < WAIT_MS; i++) {
+    try {
+      status = ((await call("apps.read", appId)) as { status?: string }).status ?? "unknown";
+    } catch (e) {
+      s.note({ action: "apps.read", state: "error", error: reason(e) });
+      return true;
+    }
+    if (status === "running" || status === "error") break;
+  }
+  const over = status === "running" || status === "error";
+  if (!over && s.progress.tries + 1 < WAIT_TRIES) return false;
+  s.note(
+    status === "running"
+      ? { action: "apps.read", state: "ok", value: status }
+      : { action: "apps.read", state: "error", error: `still ${status} after the deploy` },
+  );
+  return true;
+}
+
+/** What needs the running container, and the database's own lifecycle. */
+async function drive(s: Suite) {
+  const appId = app(s);
+  await s.step("logs.read", appId && { ...appId, lines: 50 });
+  await s.step("metrics.read", appId);
+  // A person turns an app's console on: a suite's own app answers that it is off.
+  await s.step("apps.console", appId && { ...appId, command: "echo debug" }, "BAD_INPUT");
+  const jobId = s.ids.job ? { id: s.ids.job } : undefined;
+  const run = await s.write("apps.crons.manage", jobId && { op: "run", ...jobId });
+  const runId = run && "runId" in run ? { id: run.runId } : undefined;
+  // A run can be over before its cancel (no container yet): Deplo answers BAD_INPUT, already finished.
+  await s.step("apps.crons.manage", runId && { op: "cancel", ...runId }, "BAD_INPUT");
+  await s.write("apps.crons.manage", jobId && { op: "delete", ...jobId });
+  const second = await s.write("apps.redeploy", appId);
+  await s.write("apps.deploy.cancel", second && { id: second.deploymentId });
+  // Deplo rolls back only an app it builds: an image app answers BAD_INPUT.
+  const first = s.ids.deployment ? { deploymentId: s.ids.deployment } : undefined;
+  await s.step("apps.rollback", first, "BAD_INPUT");
+
+  const databaseId = database(s);
+  await s.step("databases.read", databaseId);
+  await s.write(
+    "databases.configure",
+    databaseId && { ...databaseId, name: `${s.progress.tag}-db-2` },
+  );
+  await s.write("databases.console", databaseId && { ...databaseId, command: "redis-cli ping" });
+  await s.write("databases.stop", databaseId);
+  await s.write("databases.start", databaseId);
+  await s.write("databases.restart", databaseId);
   // An extension never creates a backup destination (manage_backup_destinations is never granted).
   const noDestination = "needs a backup destination, which an extension cannot create";
   for (const action of [
@@ -249,103 +385,103 @@ async function suite(trigger: string): Promise<Report> {
     "backups.restore",
     "backups.delete",
   ])
-    checks.push({ action, state: "skipped", error: noDestination });
+    s.note({ action, state: "skipped", error: noDestination });
 
-  // shortcut: input not in the v1 contract yet, align when it is
-  const channel = await step("notifications.manage", {
-    op: "create",
-    name: `${tag}-channel`,
-    url: "https://example.com/debug",
-  });
-  const channelDelete = channel && { op: "delete", channelId: channel.id };
-  await keep(`${tag}-channel`, "notifications.manage", channelDelete);
-  await remove("notifications.manage", channelDelete);
-  const registry = await step("registries.manage", {
-    op: "create",
-    name: `${tag}-registry`,
-    host: "registry.example.com",
-  });
-  const registryDelete = registry && { op: "delete", registryId: registry.id };
-  await keep(`${tag}-registry`, "registries.manage", registryDelete);
-  await remove("registries.manage", registryDelete);
+  await s.write("apps.stop", appId);
+  await s.write("apps.start", appId);
+  await s.write("apps.restart", appId);
+}
 
-  await waitRunning(appId);
-  await step("logs.read", appId && { ...appId, lines: 50 }); // v1 §4
-  await step("metrics.read", appId);
-  // A person turns an app's console on: a suite's own app answers that it is off.
-  await step("apps.console", appId && { ...appId, command: "echo debug" }, "BAD_INPUT");
-  const run = await write("apps.crons.manage", jobId && { op: "run", ...jobId });
-  const runId = run && "runId" in run ? { id: run.runId } : undefined;
-  // A run can be over before its cancel (no container yet): Deplo answers BAD_INPUT, already finished.
-  await step("apps.crons.manage", runId && { op: "cancel", ...runId }, "BAD_INPUT");
-  await write("apps.crons.manage", jobId && { op: "delete", ...jobId });
-  const second = await write("apps.redeploy", appId);
-  await write("apps.deploy.cancel", second && { id: second.deploymentId });
-  // Deplo rolls back only an app it builds: an image app answers BAD_INPUT.
-  await step("apps.rollback", first && { deploymentId: first.deploymentId }, "BAD_INPUT");
-  await write("apps.stop", appId);
-  await write("apps.start", appId);
-  await write("apps.restart", appId); // v1 §4
+/** Everything it created, newest first. */
+async function remove(s: Suite) {
+  await s.clean(() => true, "");
+  // Nobody is there to read a toast unless a click ran this.
+  if (s.report.trigger === "ui")
+    await s.host("ui.toast", { message: "Debug suite finished", kind: "success" });
+}
 
-  // Everything it created, newest first; the database last, once its lifecycle above is done.
-  await remove("apps.delete", appId);
-  await remove("environments.manage", envDelete);
-  await remove("projects.delete", projectId);
-  await remove("folders.delete", folderId);
-  await remove("databases.delete", databaseId);
-  await save();
+const STAGES: ((s: Suite) => Promise<unknown>)[] = [
+  reads,
+  create,
+  configure,
+  running,
+  drive,
+  remove,
+];
 
-  // shortcut: extension-only calls are not in the v1 contract yet, align when they are
-  await step("settings.read", {});
-  await step("storage.write", { key: "probe", value: tag });
-  await step("storage.read", { key: "probe" });
-  const probe = { table: PROBES, where: { id: tag } };
-  await step("storage.insert", {
-    table: PROBES,
-    rows: [{ id: tag, attempts: 1, bytes: 0, ok: false, score: 0.5, note: null }],
-  });
-  await step("storage.select", {
-    table: PROBES,
-    where: { id: tag, attempts: { gte: 1 } },
-    orderBy: [{ column: "created_at", direction: "desc" }],
-    limit: 1,
-  });
-  await step("storage.update", { ...probe, set: { ok: true, attempts: 2 } });
-  await step("storage.delete", probe);
-  await step("net.fetch", { url: "https://example.com/", method: "GET" });
-  await step("net.fetch.configurable", { setting: "webhookTarget", method: "POST", body: tag });
-  await step("ui.toast", { message: "Debug suite finished" });
+const saved = <T>(key: string) => call("storage.read", { key }) as Promise<T | null>;
 
-  const report = { trigger, startedAt, finishedAt: new Date().toISOString(), checks };
+/** Runs one stage: a new suite with `fresh`, else the one left open. The page calls until it is finished. */
+async function next(trigger: string, fresh: boolean): Promise<Report> {
+  const now = new Date();
+  const progress = fresh ? null : await saved<Progress>(PROGRESS);
+  const open = progress && (await saved<Report>(REPORT));
+  const suite = new Suite(
+    open || { trigger, startedAt: now.toISOString(), finishedAt: null, checks: [] },
+    (open && progress) || {
+      stage: 0,
+      tries: 0,
+      tag: `debug-${now.getTime().toString(36)}`,
+      ids: {},
+    },
+    (await saved<Leftover[]>(LEFTOVERS)) ?? [],
+  );
+  const p = suite.progress;
+  const done = (await STAGES[p.stage]?.(suite)) !== false;
+  p.stage += done ? 1 : 0;
+  p.tries = done ? 0 : p.tries + 1;
+  const over = p.stage >= STAGES.length;
+  if (over) suite.report.finishedAt = new Date().toISOString();
   // A report that cannot be saved is still returned, with the failure in it.
   try {
-    await call("storage.write", { key: REPORT, value: report });
+    await call("storage.write", { key: REPORT, value: suite.report });
+    await call("storage.write", { key: PROGRESS, value: over ? null : p });
   } catch (e) {
-    checks.push({
+    suite.report.finishedAt ??= new Date().toISOString();
+    suite.note({
       action: "storage.write",
       state: "error",
       error: `saving the report: ${reason(e)}`,
     });
   }
-  return report;
+  return suite.report;
 }
 
-const report = () => call("storage.read", { key: REPORT });
-
-// The suite deploys, which fires deployment.succeeded again: one event run an hour at most.
-async function onDeployment(): Promise<Report | undefined> {
-  const last = (await call("storage.read", { key: LAST_RUN })) as number | null;
-  if (last && Date.now() - last < 3_600_000) return undefined;
-  await call("storage.write", { key: LAST_RUN, value: Date.now() });
-  return suite("event");
+// Deplo runs an extension's executions one at a time, so nothing else writes the report meanwhile.
+async function received(action: string, value: string) {
+  const report = await saved<Report>(REPORT);
+  if (!report || report.checks.length >= MAX_CHECKS) return;
+  report.checks.push({ action, state: "ok", value });
+  await call("storage.write", { key: REPORT, value: report });
 }
 
-// shortcut: handler shape not in the v1 contract yet (defineWorker), align when it is
+/** Every minute of one hour of the night: starts a suite once a day, then runs a stage at a time. */
+async function nightly(): Promise<Report | undefined> {
+  const report = await saved<Report>(REPORT);
+  const today = new Date().toISOString().slice(0, 10);
+  if (report?.trigger === "cron" && report.startedAt.startsWith(today))
+    return report.finishedAt ? undefined : next("cron", false);
+  // A person's suite is still open: it ends first.
+  if (report && !report.finishedAt && Date.now() - Date.parse(report.startedAt) < 600_000)
+    return undefined;
+  return next("cron", true);
+}
+
 export const functions = {
-  "debug.report": report,
-  "debug.run": () => suite("ui"),
+  "debug.report": () => saved<Report>(REPORT),
+  "debug.run": (input: { fresh?: boolean }) => next("ui", input.fresh === true),
   "debug.inspect_app": (input: { appId: string }) => call("apps.read", { appId: input.appId }),
-  "debug.ping": () => ({ pong: true, at: new Date().toISOString() }),
+  "debug.ping": async () => {
+    await call("ui.toast", { message: "pong" });
+    return { pong: true, at: new Date().toISOString() };
+  },
 };
-export const schedules = { suite: () => suite("cron") };
-export const events = { "deployment.succeeded": onDeployment };
+export const schedules = { suite: nightly };
+export const events = {
+  "deployment.succeeded": (e: EventPayload) =>
+    received("events.subscribe", `${e.event} of ${e.appId} at ${e.at}`),
+};
+export const webhooks = {
+  incoming: (r: WebhookRequest) =>
+    received("webhooks.incoming", `${r.method}, ${r.body.length} characters`),
+};

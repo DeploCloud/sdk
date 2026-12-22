@@ -3,7 +3,7 @@
   "slug": "debug",
   "name": "Debug",
   "description": "Calls every action Deplo offers an extension, on resources it creates and deletes, and reports what passed.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "author": {
     "name": "DeploCloud",
     "url": "https://deplo.build"
@@ -140,9 +140,37 @@
   "schedules": [
     {
       "id": "suite",
-      "cron": "0 4 * * *"
+      "cron": "* 4 * * *"
     }
   ],
+  "webhooks": [
+    {
+      "id": "incoming",
+      "label": "Adds what it receives to the report"
+    }
+  ],
+  "slots": {
+    "app.sidebar": {
+      "title": "Debug",
+      "page": "/",
+      "actions": [
+        {
+          "label": "Ping",
+          "function": "debug.ping"
+        },
+        {
+          "label": "Inspect",
+          "function": "debug.inspect_app",
+          "sensitive": true
+        },
+        {
+          "label": "Open the report",
+          "page": "/",
+          "modal": true
+        }
+      ]
+    }
+  },
   "ui": {
     "entry": "dist/index.mjs",
     "styles": "dist/style.css",
