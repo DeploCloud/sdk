@@ -31,7 +31,6 @@ document.body.append(heading);
 const STYLE = `body {
   margin: 0;
   padding: 16px;
-  font-family: system-ui, sans-serif;
   background: var(--background);
   color: var(--foreground);
 }

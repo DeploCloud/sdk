@@ -22,6 +22,11 @@ const TYPES: Record<string, string> = {
 // What Deplo sends with an extension's page, so a page that breaks it breaks here first.
 const PAGE_CSP =
   "sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'";
+// Deplo puts its own fonts under every page; here they are the system's, by the same names.
+const BASE = `:root { --font-sans: system-ui, sans-serif; --font-mono: ui-monospace, monospace }
+body, button, input, select, textarea { font-family: var(--font-sans) }
+code, kbd, pre, samp { font-family: var(--font-mono) }
+`;
 const SERVED = /^\/files\/((?:dist|static)(?:\/[A-Za-z0-9_-][A-Za-z0-9._-]*)+)$/;
 const MAX_BODY = 1024 * 1024;
 
@@ -122,13 +127,15 @@ export async function dev(
     if (pathname === "/frame") {
       const { ui } = host.manifest;
       if (!ui) return send("text/plain", "This extension has no page.", {}, 404);
+      const base = '<link rel="stylesheet" href="/base.css">';
       const style = ui.styles ? `<link rel="stylesheet" href="/files/${ui.styles}">` : "";
       return send(
         "text/html; charset=utf-8",
-        `<!doctype html><html><head><meta charset="utf-8">${style}</head><body><script type="module" src="/files/${ui.entry}"></script></body></html>`,
+        `<!doctype html><html><head><meta charset="utf-8">${base}${style}</head><body><script type="module" src="/files/${ui.entry}"></script></body></html>`,
         { "content-security-policy": PAGE_CSP },
       );
     }
+    if (pathname === "/base.css") return send("text/css", BASE);
     if (pathname === "/run" && req.method === "POST") {
       const asked = await bodyOf(req);
       const shown = host.toasts.length;

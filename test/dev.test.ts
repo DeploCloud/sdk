@@ -22,7 +22,11 @@ test("dev serves the page as Deplo does, runs the worker and rebuilds it", async
     expect(await (await fetch(url)).text()).toContain('sandbox="allow-scripts"');
     const frame = await fetch(`${url}/frame`);
     expect(frame.headers.get("content-security-policy")).toContain("connect-src 'none'");
-    expect(await frame.text()).toContain("/files/dist/index.mjs");
+    const html = await frame.text();
+    expect(html).toContain("/files/dist/index.mjs");
+    // The defaults come first, so the extension's own styles win.
+    expect(html.indexOf("/base.css")).toBeLessThan(html.indexOf("/files/dist/style.css"));
+    expect(await (await fetch(`${url}/base.css`)).text()).toContain("--font-sans");
     expect((await fetch(`${url}/files/dist/index.mjs`)).status).toBe(200);
     for (const path of [
       "/files/manifest.json",
