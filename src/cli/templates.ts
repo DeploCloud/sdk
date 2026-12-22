@@ -66,7 +66,12 @@ export function projectFiles(o: InitOptions): Record<string, string> {
       name: o.slug,
       private: true,
       type: "module",
-      scripts: { build: "deplo-ext build", pack: "deplo-ext pack", check: "deplo-ext check" },
+      scripts: {
+        dev: "deplo-ext dev",
+        build: "deplo-ext build",
+        pack: "deplo-ext pack",
+        check: "deplo-ext check",
+      },
       devDependencies: { "@deplocloud/sdk": `^${o.sdkVersion}`, rolldown: `^${ROLLDOWN}` },
     }),
     "tsconfig.json": json({

@@ -11,6 +11,7 @@ import {
   packProject,
   readManifest,
 } from "./commands.js";
+import { dev } from "./dev.js";
 
 // package.json sits two levels above both src/cli and dist/cli.
 const VERSION: string = JSON.parse(
@@ -22,6 +23,7 @@ const HELP = `deplo-ext ${VERSION}
 Usage:
   deplo-ext init <slug> [--no-ui] [--no-worker]   create a minimal extension in ./<slug>
   deplo-ext build                                 bundle src/ into worker/ and dist/
+  deplo-ext dev [--port 4400]                     try it in a browser against a stand-in for Deplo
   deplo-ext pack                                  write <slug>-<version>.depx and check it
   deplo-ext check [file.depx]                     run the install checks on a package
       --deplo <version>       also check compat against this Deplo version
@@ -44,6 +46,7 @@ async function main(argv: string[], cwd: string): Promise<{ out: string; ok: boo
       worker: { type: "boolean", default: true },
       deplo: { type: "string" },
       "public-key": { type: "string" },
+      port: { type: "string", default: "4400" },
     },
   });
   const [cmd, arg] = positionals;
@@ -51,6 +54,10 @@ async function main(argv: string[], cwd: string): Promise<{ out: string; ok: boo
   if (values.help || !cmd) return { out: HELP, ok: true };
   if (cmd === "init") return { out: init(cwd, arg, values.ui, values.worker, VERSION), ok: true };
   if (cmd === "build") return { out: await buildProject(cwd), ok: true };
+  if (cmd === "dev") {
+    const { url } = await dev(cwd, Number(values.port));
+    return { out: `${url}\nReload the page after a change. Stop with Ctrl+C.`, ok: true };
+  }
   if (cmd === "pack") {
     const { path, result } = packProject(cwd);
     return {
