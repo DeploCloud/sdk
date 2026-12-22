@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { EVENTS, type EventName } from "./events.js";
 
 // The v1 writes Deplo runs today, one group at a time. Each input mirrors Deplo's MCP tool for
 // the same operation; a create resolves to its v1 object, a long action to Accepted, any other to null.
@@ -12,6 +13,23 @@ const app = { appId: id };
 const given = (v: object) => Object.values(v).filter((x) => x !== undefined).length;
 const port = z.number().int().min(1).max(65535);
 const hostname = z.string().min(1).max(253);
+
+// save_notification_channel. A secret left out of an edit keeps the stored one.
+const channel = {
+  kind: z.enum(["push", "email", "discord", "webhook", "slack", "telegram", "msteams"]),
+  name: name.optional(),
+  enabled: z.boolean(),
+  url: text(512).optional(),
+  target: text(512).optional(),
+  emailFrom: text(512).optional(),
+  emailProvider: z.enum(["smtp", "resend"]).optional(),
+  smtpHost: hostname.optional(),
+  smtpPort: port.optional(),
+  smtpUser: text(512).optional(),
+  events: z.array(z.enum(EVENTS)),
+  secret: text(512).optional(),
+  secret2: text(512).optional(),
+};
 
 // update_app_settings, less what reaches past configure_apps: see apps.configure in the README.
 const appSettings = z
@@ -375,8 +393,49 @@ export const writeInputs = {
     z.strictObject({ op: z.literal("switch"), ...team, id, enabled: z.boolean() }),
     z.strictObject({ op: z.literal("delete"), ...team, id }),
   ]),
+  /** run_backup: an app or a database to a destination, or a schedule ahead of its time. */
+  "backups.run": z
+    .strictObject({
+      ...team,
+      appId: id.optional(),
+      databaseId: id.optional(),
+      scheduleId: id.optional(),
+      destinationId: id.optional(),
+    })
+    .refine(
+      (v) => given({ a: v.appId, d: v.databaseId, s: v.scheduleId }) === 1,
+      "give one of appId, databaseId, scheduleId",
+    )
+    .refine(
+      (v) => !v.scheduleId === !!v.destinationId,
+      "an app or a database needs destinationId, a schedule has its own",
+    ),
+  /** restore_backup, for a database's backup: it overwrites the live data. An app's is UNAVAILABLE. */
+  "backups.restore": z.strictObject({ ...team, runId: id }),
   /** delete_backup_run: one backup and the artifact it stored. */
   "backups.delete": z.strictObject({ ...team, runId: id }),
+  /** The notification channel tools, chosen by `op`; an edit gives the whole channel. */
+  "notifications.manage": z.discriminatedUnion("op", [
+    z.strictObject({ op: z.literal("list"), ...team }),
+    z.strictObject({ op: z.literal("create"), ...team, ...channel }),
+    z.strictObject({ op: z.literal("update"), ...team, id, ...channel }),
+    z.strictObject({ op: z.literal("test"), ...team, id }),
+    z.strictObject({ op: z.literal("delete"), ...team, id }),
+  ]),
+  /** The registry tools, chosen by `op`: Deplo tries the login before it stores it. */
+  "registries.manage": z.discriminatedUnion("op", [
+    z.strictObject({ op: z.literal("list"), ...team }),
+    z.strictObject({
+      op: z.literal("add"),
+      ...team,
+      name,
+      type: z.enum(["dockerhub", "ghcr", "gitlab", "generic"]),
+      username: text(200).min(1),
+      password: text(10_000).min(1),
+      registryUrl: text(500).optional(),
+    }),
+    z.strictObject({ op: z.literal("delete"), ...team, id }),
+  ]),
 } as const;
 
 export type WriteAction = keyof typeof writeInputs;
@@ -420,7 +479,7 @@ export interface Accepted {
   accepted: true;
 }
 
-/** A cron run started now. */
+/** A cron or backup run started now. */
 export interface AcceptedRun extends Accepted {
   runId: string;
 }
@@ -522,6 +581,27 @@ export interface Backup {
   createdAt: string;
 }
 
+/** A notification channel: its secrets are never returned, and an address that is one comes masked. */
+export interface NotificationChannel {
+  id: string;
+  kind: "push" | "email" | "discord" | "webhook" | "slack" | "telegram" | "msteams";
+  name: string;
+  enabled: boolean;
+  url: string;
+  target: string;
+  events: EventName[];
+}
+
+/** A registry login: the password is never returned. */
+export interface Registry {
+  id: string;
+  name: string;
+  type: "dockerhub" | "ghcr" | "gitlab" | "generic";
+  registryUrl: string;
+  username: string;
+  createdAt: string;
+}
+
 /** What a console command printed, as the panel's console shows it. */
 export interface ConsoleOutput {
   output: string;
@@ -564,5 +644,9 @@ export interface WriteOutputs {
   "databases.delete": null;
   "databases.console": ConsoleOutput;
   "backups.schedule.write": Backup | null;
+  "backups.run": AcceptedRun;
+  "backups.restore": Accepted;
   "backups.delete": null;
+  "notifications.manage": NotificationChannel | NotificationChannel[] | null;
+  "registries.manage": Registry[] | null;
 }

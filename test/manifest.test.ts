@@ -2,10 +2,14 @@ import { describe, expect, test } from "bun:test";
 import {
   compareSemver,
   DEPLO_CAPABILITIES,
+  EVENTS,
   EXTENSION_ACTIONS,
+  FETCH_LIMITS,
+  hostInputs,
   NEVER_GRANTED,
   parseManifest,
   readAction,
+  SENSITIVE_EVENTS,
   writeInputs,
 } from "../src/manifest/index.js";
 import { exampleManifest } from "./fixtures.js";
@@ -187,9 +191,71 @@ describe("writeInputs", () => {
     expect(ok("backups.schedule.write", { op: "delete", id: "bkp_1" })).toBe(true);
     expect(ok("backups.delete", { runId: "brun_1" })).toBe(true);
     expect(ok("backups.delete", { targetId: databaseId, targetKind: "database" })).toBe(false);
-    for (const a of ["backups.run", "backups.restore", "secrets.reveal", "monitoring.manage"])
+    expect(ok("backups.run", { databaseId, destinationId: "dst_1" })).toBe(true);
+    expect(ok("backups.run", { scheduleId: "bkp_1" })).toBe(true);
+    expect(ok("backups.run", { databaseId })).toBe(false);
+    expect(ok("backups.run", { scheduleId: "bkp_1", destinationId: "dst_1" })).toBe(false);
+    expect(ok("backups.run", { databaseId, appId: "prj_1", destinationId: "dst_1" })).toBe(false);
+    expect(ok("backups.restore", { runId: "brun_1" })).toBe(true);
+    for (const a of ["secrets.reveal", "monitoring.manage", "servers.manage"])
       expect(Object.keys(writeInputs)).not.toContain(a);
   });
+});
+
+describe("channels and registries", () => {
+  const ok = (action: keyof typeof writeInputs, input: unknown) =>
+    writeInputs[action].safeParse(input).success;
+
+  test("take the inputs of Deplo's MCP tools, with the alerts named as events", () => {
+    const channel = { kind: "slack", enabled: true, url: "https://hooks.slack.com/x" };
+    const save = { op: "create", ...channel, events: ["deployment.failed"] };
+    expect(ok("notifications.manage", save)).toBe(true);
+    expect(ok("notifications.manage", { ...save, events: ["deployment_failed"] })).toBe(false);
+    expect(ok("notifications.manage", { ...save, op: "update" })).toBe(false);
+    expect(ok("notifications.manage", { op: "test", id: "chan_1" })).toBe(true);
+    const login = { name: "r", type: "ghcr", username: "u", password: "p" };
+    expect(ok("registries.manage", { op: "add", ...login })).toBe(true);
+    expect(ok("registries.manage", { op: "add", ...login, type: "ecr" })).toBe(false);
+    expect(ok("registries.manage", { op: "delete", id: "reg_1" })).toBe(true);
+  });
+});
+
+describe("hostInputs", () => {
+  const url = "https://hooks.example/x";
+  const fetchOk = (input: unknown) => hostInputs["net.fetch"].safeParse(input).success;
+
+  test("net.fetch is https only and leaves the connection's headers to Deplo", () => {
+    expect(hostInputs["net.fetch"].parse({ url })).toEqual({ url, method: "GET" });
+    expect(fetchOk({ url: "http://hooks.example/x" })).toBe(false);
+    expect(fetchOk({ url, headers: { authorization: "Bearer x" } })).toBe(true);
+    for (const h of ["Host", "Content-Length", "Transfer-Encoding", "Proxy-Authorization"])
+      expect(fetchOk({ url, headers: { [h]: "x" } })).toBe(false);
+    expect(fetchOk({ url, headers: { "x-a": "a\r\nhost: evil" } })).toBe(false);
+    expect(fetchOk({ url, method: "POST", body: "è".repeat(FETCH_LIMITS.requestBytes / 2) })).toBe(
+      true,
+    );
+    expect(
+      fetchOk({ url, method: "POST", body: "è".repeat(FETCH_LIMITS.requestBytes / 2 + 1) }),
+    ).toBe(false);
+  });
+
+  test("a badge names a slot, an app and a short label, or null to remove it", () => {
+    const badge = { label: "Down", tone: "error" };
+    const set = (b: unknown) =>
+      hostInputs["ui.slot"].safeParse({ slot: "app.sidebar", appId: "prj_1", badge: b }).success;
+    expect([set(badge), set(null), set({ ...badge, html: "x" }), set({ label: "" })]).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+});
+
+test("every sensitive event is an event, and the names are unique", () => {
+  for (const e of SENSITIVE_EVENTS) expect(EVENTS).toContain(e);
+  expect(new Set(EVENTS).size).toBe(47);
+  expect(SENSITIVE_EVENTS).toHaveLength(16);
 });
 
 describe("parseManifest", () => {

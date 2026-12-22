@@ -44,6 +44,13 @@ export const exampleManifest = () => ({
   } as Record<string, string>,
   settings: { slackWebhook: { type: "secret", required: true, label: "Slack webhook" } },
   schedules: [{ id: "check", cron: "* * * * *" }],
+  slots: {
+    "app.sidebar": {
+      title: "Uptime",
+      page: "/",
+      actions: [{ label: "Check this app", function: "uptime.add_check" }],
+    },
+  },
   ui: {
     entry: "dist/index.mjs",
     styles: "dist/style.css",

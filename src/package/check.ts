@@ -233,6 +233,11 @@ function checkLocales(files: Map<string, Uint8Array>, m: Manifest): void {
     ...(m.user_permissions ?? []).map((u) => `permissions.${u.name}`),
     ...(m.ui?.pages ?? []).map((p) => `pages.${p.path}.title`),
     ...Object.keys(m.settings ?? {}).map((s) => `settings.${s}.label`),
+    ...(m.webhooks ?? []).map((w) => `webhooks.${w.id}.label`),
+    ...Object.entries(m.slots ?? {}).flatMap(([name, s]) => [
+      `slots.${name}.title`,
+      ...(s?.actions ?? []).map((a) => `slots.${name}.${"page" in a ? a.page : a.function}`),
+    ]),
   ]);
   for (const [name, raw] of files) {
     if (!name.startsWith("locales/")) continue;

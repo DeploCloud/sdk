@@ -240,6 +240,8 @@ describe("5. manifest", () => {
   test("dist/ needs ui, and a declared entry must be in the package", () => {
     const noUi = exampleManifest() as Record<string, unknown>;
     delete noUi.ui;
+    delete noUi.slots;
+    noUi.permissions = (noUi.permissions as string[]).filter((p) => !p.startsWith("ui.slot"));
     expect(failure(depx(exampleFiles(noUi))).message).toBe("dist/ needs a ui section");
     const files = exampleFiles();
     files.delete("static/icon.svg");

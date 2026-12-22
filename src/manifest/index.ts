@@ -1,4 +1,12 @@
 export {
+  FETCH_LIMITS,
+  type FetchResponse,
+  type HostCall,
+  type HostCallInput,
+  type HostCallOutputs,
+  hostInputs,
+} from "./calls.js";
+export {
   DEPLO_CAPABILITIES,
   type DeploCapability,
   EXTENSION_ACTIONS,
@@ -24,6 +32,7 @@ export {
   RESERVED_TABLES,
 } from "./db.js";
 export { type DbSchemaDiff, diffDbSchema } from "./db-diff.js";
+export { EVENTS, type EventName, type EventPayload, SENSITIVE_EVENTS } from "./events.js";
 export {
   type ActionEntry,
   type ActionPermission,
@@ -35,8 +44,10 @@ export {
   type ResourceKind,
   readAction,
   SLUG,
+  type Slot,
 } from "./schema.js";
 export { compareSemver, SEMVER } from "./semver.js";
+export { SLOTS, type SlotName, type WebhookRequest } from "./slots.js";
 export {
   STORAGE_CALLS,
   STORAGE_LIMITS,
@@ -65,7 +76,9 @@ export {
   type Environment,
   type EnvVar,
   type Folder,
+  type NotificationChannel,
   type Project,
+  type Registry,
   type WriteAction,
   type WriteInput,
   type WriteOutputs,

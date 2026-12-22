@@ -6,15 +6,18 @@ import {
   NEVER_GRANTED,
   PARAMETRIZED_PERMISSIONS,
 } from "./catalog.js";
+import { EVENTS } from "./events.js";
 import { compareSemver, SEMVER } from "./semver.js";
+import { SLOTS } from "./slots.js";
 
 export const SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const HOST =
   /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
-const NAME = /^[a-z][a-z0-9_.-]*$/;
 // Five fields and no seconds, so nothing runs more than once a minute.
 const CRON = /^[0-9A-Za-z*,/-]+( [0-9A-Za-z*,/-]+){4}$/;
 const MAX_DESTINATIONS = 5;
+const MAX_SLOT_ACTIONS = 5;
+const MAX_WEBHOOKS = 5;
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 /** What a function's input field can name: the kinds reach "resource" covers. */
@@ -58,6 +61,23 @@ const actionEntry = z.union([
 ]);
 export type ActionEntry = z.output<typeof actionEntry>;
 
+const pagePath = z.string().startsWith("/");
+// A button runs a function on the app, or opens a page of the extension, in a dialog if it says so.
+const slot = z.strictObject({
+  title: text,
+  page: pagePath.optional(),
+  actions: z
+    .array(
+      z.union([
+        z.strictObject({ label: text, function: z.string(), sensitive: z.boolean().optional() }),
+        z.strictObject({ label: text, page: pagePath, modal: z.boolean().optional() }),
+      ]),
+    )
+    .max(MAX_SLOT_ACTIONS)
+    .optional(),
+});
+export type Slot = z.output<typeof slot>;
+
 export const manifestSchema = z
   .strictObject({
     schemaVersion: z.literal(1),
@@ -93,14 +113,17 @@ export const manifestSchema = z
         }),
       )
       .optional(),
+    webhooks: z
+      .array(z.strictObject({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/), label: text }))
+      .max(MAX_WEBHOOKS)
+      .optional(),
+    slots: z.strictObject({ "app.sidebar": slot.optional() }).optional(),
     ui: z
       .strictObject({
         entry: inside("dist"),
         styles: inside("dist").optional(),
         icon: inside("static").optional(),
-        pages: z
-          .array(z.strictObject({ path: z.string().startsWith("/"), title: text }))
-          .optional(),
+        pages: z.array(z.strictObject({ path: pagePath, title: text })).optional(),
       })
       .optional(),
     worker: z
@@ -143,6 +166,33 @@ export const manifestSchema = z
       if (ids.has(s.id)) issue(`schedule "${s.id}" is declared twice`, ["schedules", i, "id"]);
       ids.add(s.id);
     });
+
+    if (m.webhooks?.length && !m.worker) issue("webhooks need a worker", ["webhooks"]);
+    const hooks = new Set<string>();
+    m.webhooks?.forEach((w, i) => {
+      if (hooks.has(w.id)) issue(`webhook "${w.id}" is declared twice`, ["webhooks", i, "id"]);
+      hooks.add(w.id);
+    });
+
+    const pages = new Set(m.ui?.pages?.map((p) => p.path));
+    for (const name of SLOTS) {
+      const s = m.slots?.[name];
+      if (Boolean(s) !== granted.has(`ui.slot: ${name}`))
+        issue(`"${name}" needs both its slots entry and the "ui.slot: ${name}" permission`, [
+          "slots",
+          name,
+        ]);
+      const opens = (path: string | undefined, at: PropertyKey[]) => {
+        if (path !== undefined && !pages.has(path))
+          issue(`"${path}" is not one of ui.pages`, ["slots", name, ...at]);
+      };
+      opens(s?.page, ["page"]);
+      s?.actions?.forEach((a, i) => {
+        if ("page" in a) opens(a.page, ["actions", i, "page"]);
+        else if (!Object.hasOwn(m.actions ?? {}, a.function))
+          issue(`"${a.function}" is not one of actions`, ["slots", name, "actions", i, "function"]);
+      });
+    }
 
     const prefix = `ext.${m.slug}.`;
     const own = new Map<string, string>();
@@ -207,7 +257,9 @@ function permissionProblem(p: string, settings: Manifest["settings"]): string | 
     return HOST.test(arg) ? undefined : `"${arg}" is not a host name (no scheme, port or path)`;
   if (name === "net.fetch.configurable")
     return settings?.[arg]?.type === "url" ? undefined : `needs a url setting named "${arg}"`;
-  return NAME.test(arg) ? undefined : `"${arg}" is not a valid ${name} name`;
+  if (name === "events.subscribe")
+    return has(EVENTS, arg) ? undefined : `"${arg}" is not an event of Deplo`;
+  return has(SLOTS, arg) ? undefined : `"${arg}" is not a slot of Deplo`;
 }
 
 export type ParseResult = { ok: true; manifest: Manifest } | { ok: false; errors: string[] };
