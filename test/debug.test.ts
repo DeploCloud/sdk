@@ -74,7 +74,7 @@ const inputs: Record<string, { safeParse(v: unknown): { success: boolean } }> = 
   ...writeInputs,
 };
 const READS = new Set([
-  ...["apps.list", "apps.read", "apps.env.read", "secrets.reveal", "domains.read", "team.read"],
+  ...["apps.list", "apps.read", "apps.env.read", "domains.read", "team.read"],
   ...["members.read", "servers.read", "databases.list", "databases.read", "backups.read"],
   ...["logs.read", "metrics.read", "activity.read", "settings.read"],
 ]);
@@ -101,6 +101,7 @@ function fakeDeplo(refuse = (_: string) => false, status = "running") {
       if (action === "settings.read") return i.name === "greeting" ? null : "https://hooks.test/x";
       if (i.op === "list") return [{ id: "own-reg", name: registry }];
       if (action === "registries.manage" && i.op === "add") registry = i.name as string;
+      if (action === "monitoring.manage") return { saveMetrics: false };
       if (READS.has(action)) return [{ id: "foreign-1", name: "not-ours" }];
       const own = `own-${++n}`;
       return { id: own, deploymentId: own, runId: own };
@@ -288,9 +289,18 @@ describe("the debug extension", () => {
     ]);
   });
 
+  test("the metrics switch is written back as it was found", async () => {
+    const { calls } = fakeDeplo();
+    await runSuite();
+    expect(calls.filter((c) => c.action === "monitoring.manage").map((c) => c.input)).toEqual([
+      { op: "read" },
+      { op: "switch", enabled: false },
+    ]);
+  });
+
   test("an action Deplo does not run yet is unavailable, not an error", async () => {
-    failing((a) => (a === "secrets.reveal" ? ["UNAVAILABLE", "not supported yet"] : null));
-    const check = (await runSuite()).checks.find((c) => c.action === "secrets.reveal");
+    failing((a) => (a === "monitoring.manage" ? ["UNAVAILABLE", "not supported yet"] : null));
+    const check = (await runSuite()).checks.find((c) => c.action === "monitoring.manage");
     expect(check?.state).toBe("unavailable");
   });
 

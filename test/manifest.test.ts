@@ -27,7 +27,7 @@ const fails = (change: (m: M) => void, match: RegExp) =>
 
 describe("catalog", () => {
   test("mirrors Deplo's counts and never grants a capability it lacks", () => {
-    expect(EXTENSION_ACTIONS).toHaveLength(56);
+    expect(EXTENSION_ACTIONS).toHaveLength(55);
     expect(DEPLO_CAPABILITIES).toHaveLength(46);
     for (const c of NEVER_GRANTED) expect(DEPLO_CAPABILITIES).toContain(c);
   });

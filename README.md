@@ -293,6 +293,7 @@ Every write may also name `teamId`; otherwise it lands in the team of the click.
 | | `{ op: "test", id }`, `{ op: "delete", id }` | `null` |
 | `registries.manage` | `{ op: "list" }` | `Registry[]`, never the password |
 | | `{ op: "add", name, type, username, password, registryUrl? }`, `type` is `dockerhub`, `ghcr`, `gitlab` or `generic`; `{ op: "delete", id }` | `null` |
+| `monitoring.manage` | `{ op: "read" }`, `{ op: "switch", enabled }` | `{ saveMetrics }` |
 
 A long action resolves as soon as it starts: follow it with `apps.read` or `databases.read`.
 `apps.redeploy` rebuilds from scratch (`rebuild_app`). `apps.configure` leaves out what reaches
@@ -303,7 +304,9 @@ updates, preview-only variables (`manage_env`), and the domain fields the MCP to
 `apps.console` runs one command only when a person turned the app's console on; otherwise Deplo
 answers `BAD_INPUT`. A database's connection string and password are never returned.
 `databases.configure` leaves out the public port (an admin grant) and the server move.
-`secrets.reveal` and `monitoring.manage` are not typed yet: Deplo answers `UNAVAILABLE`.
+A secret is write-only: no action returns the value of a secret variable.
+`monitoring.manage` acts on the whole panel, not on one team: turning it off drops the history kept
+so far.
 
 ## Examples
 

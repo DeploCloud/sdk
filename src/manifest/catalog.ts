@@ -27,7 +27,6 @@ export const EXTENSION_ACTIONS = [
   "apps.env.read",
   "apps.env.write",
   "apps.env.delete",
-  "secrets.reveal",
   "databases.list",
   "databases.read",
   "databases.create",
@@ -129,6 +128,7 @@ export const DEPLO_CAPABILITIES = [
 
 /** Deplo capabilities never granted to an extension in v1: a manifest that asks for one does not install. */
 export const NEVER_GRANTED = [
+  "reveal_secrets",
   "manage_members",
   "manage_roles",
   "manage_team",

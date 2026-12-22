@@ -267,7 +267,6 @@ async function configure(s: Suite) {
   await s.write("apps.env.write", secretId && { op: "note", ...secretId, note: "debug suite" });
   await s.write("apps.env.write", appId && { op: "import", ...appId, blob: "DEBUG_PLAIN=1" });
   await s.step("apps.env.read", appId);
-  await s.step("secrets.reveal", appId && { ...appId, key });
   await s.write("apps.env.delete", secretId);
   const job = await s.write(
     "apps.crons.manage",
@@ -287,7 +286,9 @@ async function configure(s: Suite) {
   const vuln = appId && { ...appId, vulnIds: [`${tag}-advisory`] };
   await s.write("apps.security.ignore", vuln && { op: "ignore", ...vuln, days: 30 });
   await s.write("apps.security.ignore", vuln && { op: "unignore", ...vuln });
-  await s.step("monitoring.manage", { enabled: true });
+  // One switch for the whole panel: written back as it was found.
+  const saving = await s.write("monitoring.manage", { op: "read" });
+  await s.write("monitoring.manage", saving && { op: "switch", enabled: saving.saveMetrics });
   if (appId)
     await s.host("ui.slot", {
       slot: "app.sidebar",
