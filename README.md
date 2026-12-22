@@ -162,11 +162,19 @@ ui.onTheme((theme) => console.log(theme.mode));
 | `call(fn, input?)` | Runs a function of this extension as the user; rejects with a `DeploError` and its `code`. |
 | `onTheme(listener)` | Called after each theme change; returns the unsubscribe. |
 
+**Fonts and dropdowns are Deplo's by default.** Deplo puts its own style sheet under yours: its font
+on the text and the controls, its mono on `code`, `kbd`, `pre` and `samp` (also as `--font-sans` and
+`--font-mono`), and its look on `<select>`. Whatever `ui.styles` sets wins. After `defineUI()` a plain
+`<select>` also opens Deplo's own dropdown, drawn by the panel over the page: `value`, `input`,
+`change`, `<optgroup>`, `disabled` and `hidden` work as usual. A `multiple` one, or one with a `size`,
+keeps the browser's list, and so does one whose `mousedown` and `keydown` you `preventDefault()`.
+`deplo-ext dev` shows the browser's fonts and lists.
+
 The frame allows scripts only: a `<form>` cannot submit, so handle the button's click, and the page
 reaches no network of its own.
 
 The protocol (`PROTOCOL_VERSION`, `ConnectMessage`, `InitMessage`, `CallMessage`, `ResultMessage`,
-`ThemeMessage`) is exported from the same entry, so Deplo's Shell and the page stay in step.
+`ThemeMessage`, `DropdownMessage`) is exported from the same entry, so Deplo's Shell and the page stay in step.
 
 `locales/<lang>.json`, one per Deplo language (`en`, `it`, `es`, `de`, `fr`, `pt-BR`), is a flat
 object of strings, at most 512 KB. Its keys translate the manifest (`name`, `description`,
