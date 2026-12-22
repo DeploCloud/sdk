@@ -3,8 +3,7 @@
 Build and check extensions for [Deplo](https://deplo.build): the manifest schema, the `.depx`
 install checks, and the `deplo-ext` command that turns a project into a package.
 
-> **0.x, preview.** Deplo cannot run extensions yet and the contract can still change between minor
-> versions. The worker API comes in a later release.
+> **0.x, preview.** The contract can still change between minor versions.
 
 ## Install
 
@@ -19,9 +18,10 @@ without it, so a server that only checks packages never installs its native bina
 
 | Entry | What it gives you |
 | --- | --- |
-| `@deplocloud/sdk/manifest` | The strict `manifest.json` schema (`parseManifest`, `readAction`), the permission catalog names and `NEVER_GRANTED`; the `db/schema.json` schema (`parseDbSchema`, `diffDbSchema`) and the storage call inputs (`storageInputs`, `STORAGE_CALLS`). |
+| `@deplocloud/sdk/manifest` | The strict `manifest.json` schema (`parseManifest`, `readAction`), the permission catalog names and `NEVER_GRANTED`; the `db/schema.json` schema (`parseDbSchema`, `diffDbSchema`); the inputs of every call a worker makes (`storageInputs`, `writeInputs`, `hostInputs`); the names of `EVENTS` and `SLOTS`. |
 | `@deplocloud/sdk/package` | `checkPackage(bytes, options)`: the install checks Deplo runs on a `.depx`, in order, first failure stops. |
 | `@deplocloud/sdk/ui` | `defineUI()` for an extension page, and the Shell protocol types Deplo builds against. Browser only. |
+| `@deplocloud/sdk/test` | `FakeHost`, a stand-in for Deplo that runs your worker in a test. |
 | `deplo-ext` (bin) | The command below. |
 
 ## `deplo-ext`
@@ -30,8 +30,37 @@ without it, so a server that only checks packages never installs its native bina
 | --- | --- |
 | `init <slug>` | Creates a minimal extension in `./<slug>`. `--no-ui` or `--no-worker` leaves one part out. |
 | `build` | Bundles `src/worker.ts` to `worker/` (ES2020) and `src/ui.ts` to `dist/` with Rolldown, an optional peer dependency: `bun add -d rolldown` (`init` adds it). |
+| `dev` | Serves the pages at `localhost:4400` (`--port`) in the frame Deplo uses, over a stand-in for Deplo, with a button for each function, schedule, event and webhook. |
 | `pack` | Writes `checksums.sha256` and `<slug>-<version>.depx`, then checks it. |
 | `check [file.depx]` | Runs the install checks on a package (default: the one `pack` would write). `--deplo <version>` checks `compat`, `--public-key <pem>` verifies the signature. |
+
+### Trying an extension: `dev` and `/test`
+
+`deplo-ext dev` builds the project, and builds it again when a source changed and you reload. What
+Deplo would answer goes in `dev.json`, beside the manifest and never packed:
+
+```json
+{
+  "settings": { "slackWebhook": "https://hooks.slack.com/services/..." },
+  "answers": { "apps.list": [{ "id": "prj_1", "teamId": "team_1", "name": "shop", "status": "running" }] }
+}
+```
+
+A test does the same with `FakeHost`, whose `answers` may also be functions of the input:
+
+```ts
+import { FakeHost } from "@deplocloud/sdk/test";
+import * as worker from "./src/worker.ts";
+
+const host = new FakeHost({ manifest, worker, db, answers: { "apps.list": () => apps } });
+await host.call("uptime.add_check", { appId: "prj_1" }); // a click
+await host.schedule("check"); // or host.event(name, ids), host.webhook(id, request)
+host.calls; // every call of the last run; also host.toasts, host.badges, host.storage
+```
+
+Both check permissions, inputs and the 100 calls of a run as Deplo does, and keep the storage in
+memory. Neither is the sandbox: the worker runs in Node, so its time and memory limits do not apply,
+and nobody's role is checked.
 
 ## Functions: `actions`
 
@@ -53,6 +82,56 @@ limited to some folders or projects can use it on the resources it reaches:
 - Only a user permission with `reach: "resource"` takes a `resource`; a Deplo capability keeps the
   plain string form.
 - `readAction(entry)` reads either form as `{ permission, resource?: { kind, field } }`.
+
+## Events, webhooks and slots
+
+**Events.** `"events.subscribe: deployment.failed"` in `permissions` runs `events["deployment.failed"]`
+of the worker. `EVENTS` lists the names. The payload (`EventPayload`) holds only ids:
+`{ event, at, teamId, appId, serverId }`; read the rest with the actions you declare. The events in
+`SENSITIVE_EVENTS` are marked at install.
+
+**Webhooks.** Each entry of `webhooks` gets an address with a secret in it, which the admin copies
+from the extension's card; a request to it runs `webhooks[id]` with a `WebhookRequest`
+(`{ method, headers, query, body }`). Check the sender's own signature in the worker.
+
+```json
+"webhooks": [{ "id": "github", "label": "Pushes from GitHub" }]
+```
+
+**Slots.** A slot draws in one of Deplo's own pages; the only one is `app.sidebar`, on an app's page.
+It needs both the `slots` entry and the `"ui.slot: app.sidebar"` permission:
+
+```json
+"slots": {
+  "app.sidebar": {
+    "title": "Uptime",
+    "page": "/",
+    "actions": [
+      { "label": "Check this app", "function": "uptime.add_check", "sensitive": false },
+      { "label": "Outages", "page": "/", "modal": true }
+    ]
+  }
+}
+```
+
+A function receives `{ appId }`, and a `sensitive` one asks for a confirmation first. The page finds
+the app in `ui.appId`. Opening an app's page never runs the worker: the worker sets the badge ahead,
+with `ui.slot`.
+
+## Calls that act on no resource
+
+| Call | Input | Resolves to |
+| --- | --- | --- |
+| `settings.read` | `{ name }`, one of the manifest's `settings` | its value, or `null` while unset. No permission needed. |
+| `net.fetch` | `{ url, method?, headers?, body? }`, HTTPS and text only | `{ status, headers, body, truncated }`. A redirect is not followed: it is the answer. |
+| `ui.toast` | `{ message, kind? }` | `null`. Only during a click: with no person it is `BAD_INPUT`. |
+| `ui.slot` | `{ slot, appId, badge: { label, tone? } \| null }` | `null` |
+
+- `net.fetch` reaches the hosts declared with `net.fetch: <host>`, on the standard port, and the exact
+  origin of the `url` setting named by `net.fetch.configurable: <setting>`. Sent bodies are at most
+  256 KB, answers 1 MB (`FETCH_LIMITS`).
+- A toast's `message` or a badge's `label` that is a key of `locales/` is shown in each person's
+  language.
 
 ## Pages: `/ui`
 
@@ -78,15 +157,21 @@ ui.onTheme((theme) => console.log(theme.mode));
 | `lang`, `brand` | The user's language; the instance's `name` and optional `logoUrl`. |
 | `theme` | `{ mode, vars }`, already applied: the CSS variables of Deplo's theme (`--background`, `--foreground`, `--primary`, `--border`, `--radius`, all in `THEME_VARIABLES`) on `<html>`, plus a `dark` class in dark mode. |
 | `t(key, vars?)` | The message for `key`, `{name}` filled from `vars`; the key itself when it is missing. |
+| `appId` | The app whose page opened this one through a slot, if one did. |
+| `navigate(path)` | Shows another page of the extension, one of `ui.pages`. |
 | `call(fn, input?)` | Runs a function of this extension as the user; rejects with a `DeploError` and its `code`. |
 | `onTheme(listener)` | Called after each theme change; returns the unsubscribe. |
+
+The frame allows scripts only: a `<form>` cannot submit, so handle the button's click, and the page
+reaches no network of its own.
 
 The protocol (`PROTOCOL_VERSION`, `ConnectMessage`, `InitMessage`, `CallMessage`, `ResultMessage`,
 `ThemeMessage`) is exported from the same entry, so Deplo's Shell and the page stay in step.
 
 `locales/<lang>.json`, one per Deplo language (`en`, `it`, `es`, `de`, `fr`, `pt-BR`), is a flat
 object of strings, at most 512 KB. Its keys translate the manifest (`name`, `description`,
-`permissions.<user permission>`, `pages.<path>.title`, `settings.<id>.label`) or are free `ui.*`
+`permissions.<user permission>`, `pages.<path>.title`, `settings.<id>.label`,
+`webhooks.<id>.label`, `slots.<slot>.title`, `slots.<slot>.<function or page>`) or are free `ui.*`
 texts for the page; `check` refuses any other key, and a key naming nothing in the manifest.
 
 `static/` holds only PNG, WebP, JPEG, SVG, WOFF2 and JSON files, at most 512 KB each, and `check`
@@ -192,7 +277,14 @@ Every write may also name `teamId`; otherwise it lands in the team of the click.
 | `databases.console` | `{ databaseId, command }` | `{ output }` |
 | `backups.schedule.write` | `{ op: "create", name, appId? \| databaseId?, destinationId, schedule, retentionCount?, timezone? }` | `Backup` |
 | | `{ op: "update", id, name, destinationId, schedule, retentionCount?, timezone? }`, `{ op: "switch", id, enabled }`, `{ op: "delete", id }` | `null` |
+| `backups.run` | `{ scheduleId }`, or `{ appId \| databaseId, destinationId }` | `{ accepted: true, runId }` |
+| `backups.restore` | `{ runId }`, a database's backup | `{ accepted: true }` |
 | `backups.delete` | `{ runId }`, one backup and its artifact | `null` |
+| `notifications.manage` | `{ op: "list" }` | `NotificationChannel[]`, never a secret |
+| | `{ op: "create", kind, enabled, events, ... }`, `{ op: "update", id, ... }`, `events` named as in `EVENTS` | `NotificationChannel` |
+| | `{ op: "test", id }`, `{ op: "delete", id }` | `null` |
+| `registries.manage` | `{ op: "list" }` | `Registry[]`, never the password |
+| | `{ op: "add", name, type, username, password, registryUrl? }`, `type` is `dockerhub`, `ghcr`, `gitlab` or `generic`; `{ op: "delete", id }` | `null` |
 
 A long action resolves as soon as it starts: follow it with `apps.read` or `databases.read`.
 `apps.redeploy` rebuilds from scratch (`rebuild_app`). `apps.configure` leaves out what reaches
@@ -203,13 +295,18 @@ updates, preview-only variables (`manage_env`), and the domain fields the MCP to
 `apps.console` runs one command only when a person turned the app's console on; otherwise Deplo
 answers `BAD_INPUT`. A database's connection string and password are never returned.
 `databases.configure` leaves out the public port (an admin grant) and the server move.
-`secrets.reveal`, `monitoring.manage`, `backups.run` and `backups.restore` are not typed yet:
-Deplo answers `UNAVAILABLE`.
+`secrets.reveal` and `monitoring.manage` are not typed yet: Deplo answers `UNAVAILABLE`.
 
-## Example
+## Examples
+
+`examples/uptime` is a whole extension to start from: it checks every minute that apps are up, alerts
+on Slack, shows a badge on each app and has a page, six languages and tests (`test/uptime.test.ts`).
+Try it with `deplo-ext dev`.
 
 `examples/debug` declares the whole catalog and calls every action from its worker, with a page
-that shows the report. `examples/debug/debug-<version>.depx` is the packed result.
+that shows the report.
+
+`examples/<slug>/<slug>-<version>.depx` is each one packed.
 
 ## Development
 
