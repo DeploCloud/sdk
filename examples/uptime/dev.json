@@ -1,0 +1,18 @@
+{
+  "settings": {},
+  "answers": {
+    "apps.list": [
+      {
+        "id": "app_shop",
+        "teamId": "team_1",
+        "name": "shop",
+        "url": "https://shop.example.com",
+        "status": "running"
+      },
+      { "id": "app_blog", "teamId": "team_1", "name": "blog", "url": null, "status": "error" },
+      { "id": "app_docs", "teamId": "team_1", "name": "docs", "url": null, "status": "running" }
+    ],
+    "apps.restart": { "accepted": true },
+    "logs.read": { "container": "shop-1", "lines": ["ready"], "truncated": false }
+  }
+}

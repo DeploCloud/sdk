@@ -1,0 +1,40 @@
+{
+  "tables": {
+    "checks": {
+      "columns": {
+        "app_id": { "type": "text" },
+        "team_id": { "type": "text" },
+        "log_text": { "type": "text", "nullable": true },
+        "restart": { "type": "boolean", "default": false },
+        "state": { "type": "text", "default": "unknown" },
+        "reason": { "type": "text", "nullable": true },
+        "fails": { "type": "integer", "default": 0 },
+        "since": { "type": "timestamptz", "default": "now" },
+        "announced": { "type": "text", "default": "up" },
+        "badge": { "type": "text", "default": "unknown" }
+      },
+      "primaryKey": ["app_id"]
+    },
+    "incidents": {
+      "columns": {
+        "id": { "type": "text" },
+        "app_id": { "type": "text" },
+        "team_id": { "type": "text" },
+        "reason": { "type": "text" },
+        "started_at": { "type": "timestamptz", "default": "now" },
+        "ended_at": { "type": "timestamptz", "nullable": true }
+      },
+      "primaryKey": ["id"],
+      "indexes": [["team_id", "started_at"], ["app_id"]]
+    },
+    "teams": {
+      "columns": {
+        "team_id": { "type": "text" },
+        "paused": { "type": "boolean", "default": false },
+        "channel": { "type": "text", "nullable": true },
+        "slack_error": { "type": "text", "nullable": true }
+      },
+      "primaryKey": ["team_id"]
+    }
+  }
+}
