@@ -269,7 +269,14 @@ describe("instance actions", () => {
       backupBytes: 0,
       appCount: 1,
       databaseCount: 0,
-      app: { diskBytes: 1, trafficInBytes: 2, trafficOutBytes: 3, sampledAt: null },
+      app: {
+        cpuMillis: 1,
+        memoryBytes: 2,
+        diskBytes: 3,
+        trafficInBytes: null,
+        trafficOutBytes: null,
+        sampledAt: null,
+      },
     };
     void [team, app, settings, online, variant, sent, usage];
   });

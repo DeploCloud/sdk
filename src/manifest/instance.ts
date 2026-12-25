@@ -385,11 +385,16 @@ export interface ServerCapacity {
   online: boolean;
 }
 
-/** Of the previous month only the traffic is kept. */
+/**
+ * null is "not measured", never 0: an older server agent measures the disk and not the traffic. Of the
+ * previous month only the traffic is kept.
+ */
 export interface AppUsage {
+  cpuMillis: number | null;
+  memoryBytes: number | null;
   diskBytes: number | null;
-  trafficInBytes: number;
-  trafficOutBytes: number;
+  trafficInBytes: number | null;
+  trafficOutBytes: number | null;
   sampledAt: string | null;
 }
 
@@ -408,8 +413,8 @@ export interface TeamUsage {
   backupBytes: number | null;
   appCount: number;
   databaseCount: number;
-  /** Only when the input named the App; null while nothing has measured it. */
-  app?: AppUsage | null;
+  /** Only when the input named the App. */
+  app?: AppUsage;
 }
 
 export interface InstanceTemplate {

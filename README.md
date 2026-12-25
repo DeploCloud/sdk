@@ -402,7 +402,7 @@ permission with `reach: "instance"`. The page lives outside every team, and a sl
 | `ip.history` | `{ serverId?, address? }`, at least one | `IpAssignment[]`, newest first, the last 200 only |
 | `instance.teams.read` | `{ teamId?, limit?, offset? }` | `InstanceTeam[]`, with its `ownerUserId`; also `apps` when `teamId` is given, each with its `serverId` and `status` |
 | `servers.capacity` | `{}` | `ServerCapacity[]`, with `online` |
-| `usage.read` | `{ teamId, appId?, month? }`, `current` or `previous` | `TeamUsage`, with `backupBytes`; also `app` when `appId` is given, its disk and traffic |
+| `usage.read` | `{ teamId, appId?, month? }`, `current` or `previous` | `TeamUsage`, with `backupBytes`; also `app` when `appId` is given: its CPU, memory, disk and traffic, each `null` while not measured |
 | `templates.read` | `{ templateSlug? }` | `InstanceTemplate[]`, whose variants say `publishesPorts` |
 | `abuse.search` | `{ ip, at, windowMinutes, port?, host? }`, `windowMinutes` at most 1440 | `AbuseResult` |
 | `email.send` | `{ to, subject, text }`, to a user of this Deplo or the person who clicked | `null` |
