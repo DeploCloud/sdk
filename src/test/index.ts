@@ -1,4 +1,5 @@
 import {
+  type ActionEntry,
   type ApprovedDestination,
   type Caller,
   type EventName,
@@ -12,6 +13,7 @@ import {
   type Manifest,
   parseDbSchema,
   parseManifest,
+  readAction,
   STORAGE_CALLS,
   type StorageCall,
   storageInputs,
@@ -100,6 +102,9 @@ export class FakeHost {
       throw new DeploError("FORBIDDEN", `"${fn}" is not in the manifest's actions.`);
     const permissions = (this.manifest.user_permissions ?? []).map((p) => p.name);
     const person = { userId: "user_1", name: "Test user", permissions, ...caller };
+    const { permission } = readAction(this.manifest.actions?.[fn] as ActionEntry);
+    if (permission.startsWith("ext.") && !person.permissions.includes(permission))
+      throw new DeploError("FORBIDDEN", `The person does not hold "${permission}".`);
     return this.run("functions", fn, input, person) as Promise<T>;
   }
 
@@ -125,13 +130,14 @@ export class FakeHost {
   ): Promise<WebhookAnswer | undefined> {
     const declared = this.manifest.webhooks?.find((w) => w.id === id);
     if (!declared) throw new DeploError("NOT_FOUND", `"${id}" is not in the manifest's webhooks.`);
+    const { path = "", ip = null, ...rest } = request;
     const answer = await this.run("webhooks", id, {
       method: "POST",
       headers: {},
       query: {},
       body: "",
-      ...(declared.public && { path: "", ip: null }),
-      ...request,
+      ...rest,
+      ...(declared.public && { path, ip }),
     });
     if (!declared.sync) return undefined;
     const checked = webhookAnswer.safeParse(answer);
@@ -242,19 +248,15 @@ export class FakeHost {
 
   private async fetched(input: HostCallInput<"net.fetch">): Promise<unknown> {
     const { permissions } = this.manifest;
-    const approved =
-      permissions.includes("net.fetch.approved") &&
-      Object.hasOwn(this.answers, "destinations.approve")
-        ? (this.given("destinations.approve", { op: "list" }) as ApprovedDestination[])
-        : [];
-    if (
-      !fetchDestination(
-        permissions,
-        input.url,
-        this.settings,
-        approved.map((d) => d.origin),
-      )
-    )
+    const reached = async () => {
+      if (fetchDestination(permissions, input.url, this.settings)) return true;
+      const known = Object.hasOwn(this.answers, "destinations.approve");
+      if (!known || !permissions.includes("net.fetch.approved")) return false;
+      const listed = await this.given("destinations.approve", { op: "list" });
+      const origins = ((listed ?? []) as ApprovedDestination[]).map((d) => d.origin);
+      return !!fetchDestination(permissions, input.url, this.settings, origins);
+    };
+    if (!(await reached()))
       throw new DeploError("FORBIDDEN", `The manifest does not let it reach ${input.url}.`);
     if (!this.send) return this.given("net.fetch", input);
     const { url, method, headers, body } = input;

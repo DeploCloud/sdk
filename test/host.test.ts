@@ -222,12 +222,22 @@ describe("FakeHost with the 0.14 calls", () => {
     expect(own.length).toBeGreaterThan(0);
     const all: Caller = { userId: "user_1", name: "Test user", permissions: own };
     expect(await host.call("uptime.add_check")).toEqual(all);
-    expect(await host.call("uptime.add_check", {}, { name: "Ann", permissions: [] })).toEqual({
-      userId: "user_1",
-      name: "Ann",
-      permissions: [],
-    });
+    const some = { name: "Ann", permissions: ["ext.uptime.add_check"] };
+    expect(await host.call("uptime.add_check", {}, some)).toEqual({ userId: "user_1", ...some });
     expect(await host.schedule("check")).toBe("nobody");
+  });
+
+  test("a function does not run for who lacks its permission", async () => {
+    let runs = 0;
+    const body = () => ++runs;
+    const { host } = hostWith(body, {
+      worker: { functions: { "uptime.add_check": body, "uptime.pause_all": body } },
+    });
+    const nobody = { permissions: ["ext.uptime.manage_slack"] };
+    expect(await code(host.call("uptime.add_check", {}, nobody))).toBe("FORBIDDEN");
+    expect(runs).toBe(0);
+    // manage_monitoring is Deplo's own: nobody's role is checked here.
+    expect(await host.call("uptime.pause_all", {}, nobody)).toBe(1);
   });
 
   test("an approved origin is reached, and approving one needs a click", async () => {
@@ -256,8 +266,35 @@ describe("FakeHost with the 0.14 calls", () => {
     expect(await host.schedule("check")).toEqual(["ok", "FORBIDDEN", "FORBIDDEN", "ok"]);
     host.answers["destinations.approve"] = (i: { op: string }) => (i.op === "list" ? [] : approved);
     expect(await run()).toEqual(["FORBIDDEN", "FORBIDDEN", "ok", "ok"]);
+    host.answers["destinations.approve"] = async (i: { op: string }) =>
+      i.op === "list" ? approved : null;
+    expect(await run()).toEqual(["ok", "FORBIDDEN", "ok", "ok"]);
     delete host.answers["destinations.approve"];
     expect(await run()).toEqual(["FORBIDDEN", "FORBIDDEN", "UNAVAILABLE", "UNAVAILABLE"]);
+  });
+
+  test("a declared host needs no approved origin, whatever the answers say", async () => {
+    let asked = 0;
+    const { host, run } = hostWith(
+      async () => [
+        await code(call("net.fetch", { url: "https://hooks.slack.com/x" })),
+        await code(call("net.fetch", { url: "https://billing.example/x" })),
+      ],
+      {
+        manifest: {
+          ...exampleManifest(),
+          profile: "hosting",
+          permissions: [...exampleManifest().permissions, "net.fetch.approved"],
+        },
+        answers: {
+          "destinations.approve": () => void asked++,
+          "net.fetch": { status: 200 },
+        },
+      },
+    );
+    expect(await run()).toEqual(["ok", "FORBIDDEN"]);
+    expect(asked).toBe(1);
+    expect(host.calls).toHaveLength(2);
   });
 
   test("FakeHost.webhook resolves the answer of a sync webhook", async () => {
@@ -283,7 +320,8 @@ describe("FakeHost with the 0.14 calls", () => {
       headers: { etag: "1" },
       body: "{}",
     });
-    expect(await host.webhook("push")).toBeUndefined();
+    // Deplo gives neither to a webhook that is not public.
+    expect(await host.webhook("push", { path: "x", ip: "192.0.2.1" })).toBeUndefined();
     const plain = { method: "POST", headers: {}, query: {}, body: "" };
     expect(got).toEqual([{ ...plain, method: "GET", path: "v1/ping", ip: null }, plain]);
     for (const bad of [null, { status: 200, headers: { location: "/" } }]) {
