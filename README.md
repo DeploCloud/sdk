@@ -54,7 +54,7 @@ import { FakeHost } from "@deplocloud/sdk/test";
 import * as worker from "./src/worker.ts";
 
 const host = new FakeHost({ manifest, worker, db, answers: { "apps.list": () => apps } });
-await host.call("uptime.add_check", { appId: "prj_1" }); // a click
+await host.call("uptime.add_check", { appId: "prj_1" }); // a click; a third argument says whose, { userId, name, permissions }
 await host.schedule("check"); // or host.event(name, ids), host.webhook(id, request)
 await host.webhook("orders", { body }); // the checked answer of a webhook with "sync"
 host.calls; // every call of the last run; also host.toasts, host.badges, host.storage
@@ -84,6 +84,16 @@ limited to some folders or projects can use it on the resources it reaches:
 - Only a user permission with `reach: "resource"` takes a `resource`; a Deplo capability keeps the
   plain string form.
 - `readAction(entry)` reads either form as `{ permission, resource?: { kind, field } }`.
+
+The worker's `functions[name]` gets the page's input and, second, a `Caller`: the person who clicked,
+`{ userId, name, permissions }`, where `permissions` are those of this extension (`ext.<slug>.*`) that
+they hold. Deplo has already checked the function's own permission.
+
+```ts
+export const functions = {
+  "debug.report": (input: { full?: boolean }, caller: Caller) => report(caller.userId),
+};
+```
 
 ## Events, webhooks and slots
 
@@ -169,9 +179,15 @@ ui.onTheme((theme) => console.log(theme.mode));
 | `theme` | `{ mode, vars }`, already applied: the CSS variables of Deplo's theme (`--background`, `--foreground`, `--primary`, `--border`, `--radius`, all in `THEME_VARIABLES`) on `<html>`, plus a `dark` class in dark mode. |
 | `t(key, vars?)` | The message for `key`, `{name}` filled from `vars`; the key itself when it is missing. |
 | `appId` | The app whose page opened this one through a slot, if one did. |
+| `query` | The query of the panel's address, as strings: `?customer=u_1` is `{ customer: "u_1" }`. Empty when there is none. |
 | `navigate(path)` | Shows another page of the extension, one of `ui.pages`. |
 | `call(fn, input?)` | Runs a function of this extension as the user; rejects with a `DeploError` and its `code`. |
+| `download({ name, type, text })` | Saves a file on the person's computer: `text/plain`, `application/json` or `text/csv`, at most 5 MB. |
+| `open(path)` | Leaves for a page of the panel, such as `/settings`: one leading `/`, no other site. |
 | `onTheme(listener)` | Called after each theme change; returns the unsubscribe. |
+
+`download` and `open` work only right after a click or a key: a page that prepares a file for long
+offers a button once it is ready. They throw a `DeploError` when refused, and Deplo checks both again.
 
 **Fonts and dropdowns are Deplo's by default.** Deplo puts its own style sheet under yours: its font
 on the text and the controls, its mono on `code`, `kbd`, `pre` and `samp` (also as `--font-sans` and
@@ -336,22 +352,24 @@ a package that declares it from anywhere else. Without it, `check` refuses all o
 permission with `reach: "instance"`. The page lives outside every team, and a slot cannot open it.
 
 `instanceInputs` holds the input schema of each instance action; `InstanceInput<A>` and
-`InstanceOutputs[A]` type a call.
+`InstanceOutputs[A]` type a call. A change of a team's or an App's state, and of an address, answers
+`accepted` once the state is written: the containers and the ports follow. Read them with
+`instance.teams.read`, where `pendingStops` names what has not stopped yet.
 
 | Action | Input | Resolves to |
 | --- | --- | --- |
 | `users.provision` | `{ email, name, locale }`, a user with no password yet | `{ userId }`; a taken email is `CONFLICT` |
 | `users.read` | `{ userId }` or `{ email }` | `InstanceUser` or `null` |
 | `users.update` | `{ userId, name?, locale?, email? }`, the email only before activation | `null` |
-| `users.activation_link` | `{ userId, send }` | `AccountLink`, or `{ sent: true }` with `send` |
+| `users.activation_link` | `{ userId, send }` | `AccountLink`, or `{ sent: true, expiresAt }` with `send` |
 | `users.login_link` | `{ userId, teamId }` or `{ userId, appId }` | `AccountLink`, single use |
 | `users.export` | `{ userId, cursor? }` | `UserExport`, a page at a time until its `cursor` is `null` |
 | `teams.provision` | `{ name, ownerUserId, preset, deleteWhenEmpty }`, `preset` is `one_app` or `managed` | `{ teamId, slug }` |
 | `teams.rename` | `{ teamId, name }` | `null` |
-| `teams.suspend` | `{ teamId, reason?, payUrl? }` | `{ failed }`, names of what did not stop. Again while it lasts, a `payUrl` replaces the link, `null` removes it, none keeps it |
-| `teams.reactivate` | `{ teamId }` | `{ failed }`, names of what did not start |
-| `teams.close` | `{ teamId, reason?, graceDays? }` | `{ closesAt }` |
-| `teams.cancel_close` | `{ teamId }` | `null` |
+| `teams.suspend` | `{ teamId, reason?, payUrl? }`: again while it lasts, a `payUrl` replaces the link, `null` removes it, none keeps it | `{ accepted: true }` |
+| `teams.reactivate` | `{ teamId }` | `{ accepted: true }` |
+| `teams.close` | `{ teamId, reason?, graceDays? }` | `{ accepted: true, closesAt }` |
+| `teams.cancel_close` | `{ teamId }` | `{ accepted: true }` |
 | `teams.ceiling` | `{ teamId, preset }`, `null` lifts it | `null` |
 | `teams.quota` | `{ teamId, quota }`, the whole quota: a field left out is not sold, `null` removes it | `TeamQuota` or `null` |
 | `teams.smtp` | `{ teamId, open }` | `{ notApplied }`, names of servers that wait for the next deploy |
@@ -360,17 +378,17 @@ permission with `reach: "instance"`. The page lives outside every team, and a sl
 | `apps.move_server` | `{ appId, serverId }` | `{ accepted: true }` |
 | `ip.pool.read` | `{ serverId }` | `PoolAddress[]` |
 | `ip.pool.set` | `{ serverId, address, kind }`, `kind` is `shared`, `dedicated` or `null` for out of the pool | `null` |
-| `ip.assign` | `{ serverId, address, teamId, appId?, billingClientRef? }` | `{ assignmentId }` |
-| `ip.release` | `{ assignmentId }` | `null` |
+| `ip.assign` | `{ serverId, address, teamId, appId?, billingClientRef? }` | `{ accepted: true, assignmentId }` |
+| `ip.release` | `{ assignmentId }` | `{ accepted: true }` |
 | `ip.history` | `{ serverId?, address? }`, at least one | `IpAssignment[]` |
-| `instance.teams.read` | `{ teamId?, limit?, offset? }` | `InstanceTeam[]`, with `apps` when `teamId` is given |
-| `servers.capacity` | `{}` | `ServerCapacity[]` |
-| `usage.read` | `{ teamId, month? }`, `current` or `previous` | `TeamUsage` |
-| `templates.read` | `{ templateSlug? }` | `InstanceTemplate[]` |
+| `instance.teams.read` | `{ teamId?, limit?, offset? }` | `InstanceTeam[]`, with its `ownerUserId`; also `apps` when `teamId` is given, each with its `serverId` and `status` |
+| `servers.capacity` | `{}` | `ServerCapacity[]`, with `online` |
+| `usage.read` | `{ teamId, appId?, month? }`, `current` or `previous` | `TeamUsage`, with `backupBytes`; also `app` when `appId` is given, its disk and traffic |
+| `templates.read` | `{ templateSlug? }` | `InstanceTemplate[]`, whose variants say `publishesPorts` |
 | `abuse.search` | `{ ip, at, windowMinutes, port?, host? }` | `AbuseResult` |
 | `email.send` | `{ to, subject, text }`, to a user of this Deplo or the person who clicked | `null` |
 | `destinations.approve` | `{ op: "approve", origin, allowPrivate? }` (a click only), `{ op: "remove", origin }`, `{ op: "list" }` | `ApprovedDestination[]` |
-| `hosting.settings.write` | `{ op: "read" }`, `{ op: "write", graceDays?, connectionLogDays?, accessLogDays?, cpuOvercommit? }` | `HostingSettings` |
+| `hosting.settings.write` | `{ op: "read" }`, `{ op: "write", graceDays?, connectionLogDays?, accessLogDays?, cpuOvercommit? }` | `HostingSettings`: the four values, `panelUrl`, and whether brand, apps' domain and email are set (`brandSet`, `appsZoneSet`, `emailSet`) |
 | `servers.accept` | `{ serverId, accepted }` | `null` |
 
 In `FakeHost` and `dev.json`, the approved origins are those `answers["destinations.approve"]` gives.
