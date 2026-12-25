@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fetchDestination } from "../src/manifest/index.js";
+import { type Caller, fetchDestination } from "../src/manifest/index.js";
 import { CALLS_PER_RUN, DeploError, FakeHost, type HostOptions } from "../src/test/index.js";
 import { exampleManifest } from "./fixtures.js";
 
@@ -207,10 +207,27 @@ describe("FakeHost with the 0.14 calls", () => {
         await code(call("teams.rename", { teamId: "t", name: "B" })),
         await code(call("teams.close", { teamId: "t" })),
       ],
-      { manifest, answers: { "teams.suspend": { failed: [] } } },
+      { manifest, answers: { "teams.suspend": { accepted: true } } },
     );
-    expect(await run()).toEqual([{ failed: [] }, "BAD_INPUT", "UNAVAILABLE", "FORBIDDEN"]);
+    expect(await run()).toEqual([{ accepted: true }, "BAD_INPUT", "UNAVAILABLE", "FORBIDDEN"]);
     expect(host.calls).toHaveLength(4);
+  });
+
+  test("a function is told who clicked, and nothing else is", async () => {
+    const body = (_input: unknown, caller: unknown) => caller ?? "nobody";
+    const { host } = hostWith(() => null, {
+      worker: { functions: { "uptime.add_check": body }, schedules: { check: body } },
+    });
+    const own = exampleManifest().user_permissions.map((p) => p.name);
+    expect(own.length).toBeGreaterThan(0);
+    const all: Caller = { userId: "user_1", name: "Test user", permissions: own };
+    expect(await host.call("uptime.add_check")).toEqual(all);
+    expect(await host.call("uptime.add_check", {}, { name: "Ann", permissions: [] })).toEqual({
+      userId: "user_1",
+      name: "Ann",
+      permissions: [],
+    });
+    expect(await host.schedule("check")).toBe("nobody");
   });
 
   test("an approved origin is reached, and approving one needs a click", async () => {

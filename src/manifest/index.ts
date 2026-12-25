@@ -41,6 +41,7 @@ export {
   type AbuseRow,
   type AccountLink,
   type ApprovedDestination,
+  type AppUsage,
   type HostingSettings,
   INSTANCE_ACTIONS,
   type InstanceAction,
@@ -74,7 +75,7 @@ export {
   type Slot,
 } from "./schema.js";
 export { compareSemver, SEMVER } from "./semver.js";
-export { SLOTS, type SlotName, type WebhookRequest } from "./slots.js";
+export { type Caller, SLOTS, type SlotName, type WebhookRequest } from "./slots.js";
 export {
   STORAGE_CALLS,
   STORAGE_LIMITS,

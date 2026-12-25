@@ -1,5 +1,6 @@
 import {
   type ApprovedDestination,
+  type Caller,
   type EventName,
   type EventPayload,
   FETCH_LIMITS,
@@ -68,7 +69,7 @@ export class FakeHost {
   readonly badges = new Map<string, Badge>();
   /** The key-value storage. */
   readonly storage = new Map<string, unknown>();
-  worker: Record<string, Record<string, (input: unknown) => unknown> | undefined>;
+  worker: Record<string, Record<string, (input: unknown, caller?: Caller) => unknown> | undefined>;
   settings: Record<string, string>;
   answers: Answers;
   manifest: Manifest;
@@ -89,11 +90,17 @@ export class FakeHost {
     this.send = o.fetch;
   }
 
-  /** A click: runs one of the manifest's actions as a person. */
-  async call<T = unknown>(fn: string, input: unknown = {}): Promise<T> {
+  /** A click: runs one of the manifest's actions as a person, who holds all its permissions unless `caller` says. */
+  async call<T = unknown>(
+    fn: string,
+    input: unknown = {},
+    caller: Partial<Caller> = {},
+  ): Promise<T> {
     if (!Object.hasOwn(this.manifest.actions ?? {}, fn))
       throw new DeploError("FORBIDDEN", `"${fn}" is not in the manifest's actions.`);
-    return this.run("functions", fn, input, true) as Promise<T>;
+    const permissions = (this.manifest.user_permissions ?? []).map((p) => p.name);
+    const person = { userId: "user_1", name: "Test user", permissions, ...caller };
+    return this.run("functions", fn, input, person) as Promise<T>;
   }
 
   /** What one of the manifest's schedules runs. */
@@ -137,15 +144,15 @@ export class FakeHost {
   }
 
   // One run at a time, as Deplo does.
-  private run(group: string, name: string, input: unknown, click = false): Promise<unknown> {
+  private run(group: string, name: string, input: unknown, caller?: Caller): Promise<unknown> {
     const turn = this.queue.then(async () => {
       const handler = this.worker[group]?.[name];
       if (typeof handler !== "function")
         throw new DeploError("UNAVAILABLE", `The worker exports no ${group}["${name}"].`);
       this.calls = [];
-      const host = { call: (action: string, sent: unknown) => this.answer(action, sent, click) };
+      const host = { call: (action: string, sent: unknown) => this.answer(action, sent, !!caller) };
       (globalThis as { __deplo?: unknown }).__deplo = host;
-      return crossVm(await handler(crossVm(input)));
+      return crossVm(await handler(crossVm(input), caller && crossVm(caller)));
     });
     this.queue = turn.catch(() => {});
     return turn;

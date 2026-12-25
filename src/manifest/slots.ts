@@ -5,6 +5,14 @@ export const SLOTS = [
 ] as const;
 export type SlotName = (typeof SLOTS)[number];
 
+/** The second argument of a worker's `functions`: the person whose click runs it. */
+export interface Caller {
+  userId: string;
+  name: string;
+  /** The permissions of this extension, `ext.<slug>.*`, that they hold. */
+  permissions: string[];
+}
+
 /** What a worker's `webhooks` handler receives: the request as it came, never judged by its sender. */
 export interface WebhookRequest {
   method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
