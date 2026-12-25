@@ -313,6 +313,8 @@ export interface PoolAddress {
   /** null: the server has it, but it is not in the pool. */
   kind: "shared" | "dedicated" | null;
   onServer: boolean;
+  /** The server goes out from it, and so does every team with no address of its own there. */
+  usual: boolean;
   holder: {
     assignmentId: string;
     teamId: string;
@@ -434,6 +436,7 @@ export type AbuseRow =
   | {
       kind: "connection";
       at: string;
+      serverName: string;
       protocol: string;
       sourceIp: string;
       sourcePort: number;
@@ -444,6 +447,7 @@ export type AbuseRow =
   | {
       kind: "visit";
       at: string;
+      serverName: string;
       host: string;
       method: string;
       path: string;
@@ -451,18 +455,53 @@ export type AbuseRow =
       clientIp: string;
     };
 
+export interface AbuseServer {
+  serverId: string;
+  serverName: string;
+}
+
+export interface AbuseMatch {
+  /** null: nothing says whose the rows are. */
+  teamId: string | null;
+  /** Its name then, for a team deleted since; null when nothing kept it. */
+  teamName: string | null;
+  /** The team the App belongs to today, when that is another one. */
+  nowTeamId: string | null;
+  nowTeamName: string | null;
+  appId: string | null;
+  /** The App's name, or the database's. */
+  name: string | null;
+  /** Nothing in the rows proves the team: it is only who owns the App or the database today. */
+  ownerToday: boolean;
+  /** Whose the address was at the rows' time; null when the log does not say which address it was. */
+  address: "own" | "shared" | "other" | null;
+  /** From when to when the address was the team's alone; `until` null: it still is. */
+  since: string | null;
+  until: string | null;
+  rows: AbuseRow[];
+}
+
 export interface AbuseResult {
-  matches: {
-    teamId: string | null;
-    appId: string | null;
-    /** Since when it held the address; null for a shared one. */
-    since: string | null;
-    rows: AbuseRow[];
-  }[];
-  /** Ids of the servers that did not answer. */
-  unreachable: string[];
-  /** Ids of the servers whose logs do not reach back that far. */
-  incomplete: string[];
+  /** Who had the address at the time asked comes first, even with no row. */
+  matches: AbuseMatch[];
+  /** How many servers had the address in the window, or have it today. */
+  searched: number;
+  /** stopped: it answered, then no more, so its rows are only some. */
+  unreachable: (AbuseServer & {
+    reason: "offline" | "stopped" | "outdated" | "removed";
+  })[];
+  /** Their logs do not cover the whole window. */
+  incomplete: AbuseServer[];
+  /** Their agent could not keep every row since it started, maybe not in this window. */
+  lost: AbuseServer[];
+  /** Their log reached its ceiling and dropped days the settings still keep. */
+  trimmed: AbuseServer[];
+  /** They do not have the address on themselves, so their log cannot be searched by it. */
+  unseen: AbuseServer[];
+  /** The address joined their pool after the window: it may have been elsewhere then. */
+  addedLater: AbuseServer[];
+  /** There is more than was read; the rows are the nearest to the time asked. */
+  truncated: boolean;
 }
 
 export interface ApprovedDestination {
@@ -526,6 +565,7 @@ export interface InstanceOutputs {
   "email.send": null;
   /** Every approved origin, whatever the `op`. */
   "destinations.approve": ApprovedDestination[];
-  "hosting.settings.write": HostingSettings;
+  /** `notApplied`: names of the servers that did not take the new log days now; each does at its next link. */
+  "hosting.settings.write": HostingSettings & { notApplied: string[] };
   "servers.accept": null;
 }

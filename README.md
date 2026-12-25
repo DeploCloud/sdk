@@ -407,7 +407,7 @@ permission with `reach: "instance"`. The page lives outside every team, and a sl
 | `abuse.search` | `{ ip, at, windowMinutes, port?, host? }`, `windowMinutes` at most 1440 | `AbuseResult` |
 | `email.send` | `{ to, subject, text }`, to a user of this Deplo or the person who clicked | `null` |
 | `destinations.approve` | `{ op: "approve", origin, allowPrivate? }` (a click only), `{ op: "remove", origin }`, `{ op: "list" }` | `ApprovedDestination[]` |
-| `hosting.settings.write` | `{ op: "read" }`, `{ op: "write", graceDays?, connectionLogDays?, accessLogDays?, cpuOvercommit? }` | `HostingSettings`: the four values, `panelUrl`, and whether brand, apps' domain and email are set (`brandSet`, `appsZoneSet`, `emailSet`) |
+| `hosting.settings.write` | `{ op: "read" }`, `{ op: "write", graceDays?, connectionLogDays?, accessLogDays?, cpuOvercommit? }` | `HostingSettings`: the four values, `panelUrl`, and whether brand, apps' domain and email are set (`brandSet`, `appsZoneSet`, `emailSet`); `notApplied` names the servers that did not take the new log days yet |
 | `servers.accept` | `{ serverId, accepted }` | `null` |
 
 In `FakeHost` and `dev.json`, the approved origins are those `answers["destinations.approve"]` gives.

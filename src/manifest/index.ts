@@ -37,8 +37,10 @@ export {
 export { type DbSchemaDiff, diffDbSchema } from "./db-diff.js";
 export { EVENTS, type EventName, type EventPayload, SENSITIVE_EVENTS } from "./events.js";
 export {
+  type AbuseMatch,
   type AbuseResult,
   type AbuseRow,
+  type AbuseServer,
   type AccountLink,
   type ApprovedDestination,
   type AppUsage,
