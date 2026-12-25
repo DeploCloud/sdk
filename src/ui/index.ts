@@ -3,10 +3,16 @@ import {
   type Brand,
   type CallMessage,
   type ConnectMessage,
+  type DownloadFile,
+  type DownloadMessage,
   type DropdownMessage,
   type ErrorCode,
   type InitMessage,
+  isDownload,
+  isPanelPath,
+  MAX_DOWNLOAD_BYTES,
   type NavigateMessage,
+  type OpenMessage,
   PROTOCOL_VERSION,
   type ShellMessage,
   type Theme,
@@ -37,12 +43,18 @@ export interface UI {
   readonly brand: Brand;
   /** The app whose page the person came from, when a slot opened this page. */
   readonly appId?: string;
+  /** The query of the panel's address, `?customer=u_1` as `{ customer: "u_1" }`; empty when there is none. */
+  readonly query: Record<string, string>;
   /** The message for `key` in the user's language, `{name}` replaced from `vars`; the key itself when missing. */
   t(key: string, vars?: Record<string, string | number>): string;
   /** Runs one of this extension's functions; rejects with a DeploError. */
   call<T = unknown>(fn: string, input?: unknown): Promise<T>;
   /** Shows another page of this extension: `path` is one of the manifest's ui.pages. */
   navigate(path: string): void;
+  /** Saves a file of at most 5 MB. Only right after the person's click or key; throws a DeploError otherwise. */
+  download(file: DownloadFile): void;
+  /** Leaves for a page of the panel, such as "/settings". Only right after a click or key, as `download`. */
+  open(path: string): void;
   /** Called after each theme change is applied; returns the unsubscribe. */
   onTheme(listener: (theme: Theme) => void): () => void;
 }
@@ -53,6 +65,12 @@ function applyTheme(theme: Theme): void {
     if (CSS_VAR.test(name) && typeof value === "string") root.style.setProperty(name, value);
   root.style.colorScheme = theme.mode;
   root.classList.toggle("dark", theme.mode === "dark");
+}
+
+// A mistake is told here, at once; the Shell, which trusts no page, checks it all again.
+function checkGesture(): void {
+  if (navigator.userActivation?.isActive === false)
+    throw new DeploError("FORBIDDEN", "only right after a click or a key of the person");
 }
 
 /** Connects the page to Deplo's Shell; resolves once the Shell has sent the language, theme and messages. */
@@ -110,11 +128,13 @@ export function defineUI(): Promise<UI> {
       brand,
       messages,
       appId,
+      query = {},
     }: InitMessage): UI & { theme: Theme } => ({
       lang,
       theme,
       brand,
       appId,
+      query,
       t: (key, vars = {}) =>
         (messages[key] ?? key).replace(/\{(\w+)\}/g, (all, name: string) =>
           name in vars ? String(vars[name]) : all,
@@ -135,6 +155,22 @@ export function defineUI(): Promise<UI> {
           port1.postMessage({ type: "call", id, fn, input } satisfies CallMessage);
         }),
       navigate: (path) => port1.postMessage({ type: "navigate", path } satisfies NavigateMessage),
+      download: ({ name, type, text }) => {
+        const file = { name, type, text };
+        if (!isDownload(file))
+          throw new DeploError(
+            "BAD_INPUT",
+            `a download needs a file name, one of DOWNLOAD_TYPES and at most ${MAX_DOWNLOAD_BYTES} bytes`,
+          );
+        checkGesture();
+        port1.postMessage({ type: "download", file } satisfies DownloadMessage);
+      },
+      open: (path) => {
+        if (!isPanelPath(path))
+          throw new DeploError("BAD_INPUT", 'a path of the panel starts with one "/"');
+        checkGesture();
+        port1.postMessage({ type: "open", path } satisfies OpenMessage);
+      },
       onTheme: (listener) => {
         listeners.add(listener);
         return () => listeners.delete(listener);

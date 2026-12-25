@@ -78,6 +78,8 @@ export interface InitMessage {
   messages: Record<string, string>;
   /** The app whose page the person came from, when a slot opened this one. */
   appId?: string;
+  /** The query of the panel's address that shows the page; an older Deplo does not send it. */
+  query?: Record<string, string>;
   /** This Deplo draws the list of a page's `<select>`; an older one does not say. */
   dropdowns?: true;
 }
@@ -94,6 +96,51 @@ export interface CallMessage {
 export interface NavigateMessage {
   type: "navigate";
   path: string;
+}
+
+export const DOWNLOAD_TYPES = ["text/plain", "application/json", "text/csv"] as const;
+/** The most a page hands over in one file, in bytes of UTF-8. */
+export const MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024;
+
+export interface DownloadFile {
+  /** A file name, with no path. */
+  name: string;
+  type: (typeof DOWNLOAD_TYPES)[number];
+  text: string;
+}
+
+/**
+ * Page to Shell, only after a gesture: save this file. The page's own checks bind nobody: the Shell
+ * checks the gesture and `isDownload` again.
+ */
+export interface DownloadMessage {
+  type: "download";
+  file: DownloadFile;
+}
+
+/** Page to Shell, only after a gesture: show this page of the panel. The Shell checks the gesture and `isPanelPath` again. */
+export interface OpenMessage {
+  type: "open";
+  path: string;
+}
+
+export function isDownload(v: unknown): v is DownloadFile {
+  const { name, type, text } = (v ?? {}) as Record<string, unknown>;
+  return (
+    typeof name === "string" &&
+    /^[^/\\\p{Cc}]{1,200}$/u.test(name) &&
+    (DOWNLOAD_TYPES as readonly unknown[]).includes(type) &&
+    typeof text === "string" &&
+    text.length <= MAX_DOWNLOAD_BYTES &&
+    new TextEncoder().encode(text).length <= MAX_DOWNLOAD_BYTES
+  );
+}
+
+/** A path inside the panel: one leading slash, and nothing a browser could read as another host. */
+export function isPanelPath(v: unknown): v is string {
+  return (
+    typeof v === "string" && /^\/[^\\\p{Cc}]*$/u.test(v) && !v.includes("//") && v.length <= 2048
+  );
 }
 
 export interface DropdownOption {
@@ -125,5 +172,6 @@ export interface ThemeMessage {
   theme: Theme;
 }
 
-export type PageMessage = CallMessage | NavigateMessage | DropdownMessage;
+export type PageMessage =
+  CallMessage | NavigateMessage | DownloadMessage | OpenMessage | DropdownMessage;
 export type ShellMessage = InitMessage | ResultMessage | ThemeMessage;

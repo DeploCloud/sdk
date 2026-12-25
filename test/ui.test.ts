@@ -85,6 +85,65 @@ test("a page sends the path it wants shown, and knows the app a slot opened it f
   expect(sent).toEqual([{ type: "navigate", path: "/settings" }]);
 });
 
+test("a page reads the query of the panel's address", async () => {
+  fakeShell(() => {}, { query: { customer: "u_1" } });
+  expect((await defineUI()).query).toEqual({ customer: "u_1" });
+  fakeShell(() => {});
+  expect((await defineUI()).query).toEqual({});
+});
+
+test("a page hands over a file and opens a page of the panel, only right after a gesture", async () => {
+  const sent: PageMessage[] = [];
+  fakeShell((m) => sent.push(m));
+  const activation = { isActive: true };
+  const before = Object.getOwnPropertyDescriptor(navigator, "userActivation");
+  Object.defineProperty(navigator, "userActivation", { value: activation, configurable: true });
+  try {
+    const ui = await defineUI();
+    const file = { name: "ann.json", type: "application/json", text: "{}" } as const;
+    const code = (run: () => void) => {
+      try {
+        run();
+        return "ok";
+      } catch (e) {
+        return (e as DeploError).code;
+      }
+    };
+    ui.download(file);
+    ui.open("/settings/brand?tab=logo#top");
+    for (const bad of [
+      { ...file, name: "../ann.json" },
+      { ...file, name: "" },
+      { ...file, name: "a\nb" },
+      { ...file, type: "text/html" as never },
+      { ...file, text: "è".repeat(2.5 * 1024 * 1024 + 1) },
+    ])
+      expect(code(() => ui.download(bad))).toBe("BAD_INPUT");
+    for (const path of [
+      "settings",
+      "",
+      "//evil.example",
+      "/..//evil.example",
+      "/\\evil.example",
+      "/\t/evil.example",
+      "https://evil.example",
+      "javascript:alert(1)",
+    ])
+      expect(code(() => ui.open(path)) === "BAD_INPUT" ? "refused" : path).toBe("refused");
+    activation.isActive = false;
+    expect(code(() => ui.download(file))).toBe("FORBIDDEN");
+    expect(code(() => ui.open("/settings"))).toBe("FORBIDDEN");
+    await Bun.sleep(10);
+    expect(sent).toEqual([
+      { type: "download", file },
+      { type: "open", path: "/settings/brand?tab=logo#top" },
+    ]);
+  } finally {
+    if (before) Object.defineProperty(navigator, "userActivation", before);
+    else delete (navigator as { userActivation?: unknown }).userActivation;
+  }
+});
+
 test("a theme update is applied and reaches the listeners until they unsubscribe", async () => {
   const shell = fakeShell(() => {});
   const ui = await defineUI();

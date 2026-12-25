@@ -19,6 +19,7 @@ export const SHELL = `<!doctype html>
   <label>Language <select id="lang"></select></label>
   <label>Theme <select id="mode"><option>light</option><option>dark</option></select></label>
   <label>App id <input id="app" size="14" placeholder="opened from no app"></label>
+  <label>Query <input id="query" size="14" placeholder="customer=u_1"></label>
   <button id="reload">Reload</button>
 </header>
 <iframe id="frame" title="Extension page" sandbox="allow-scripts"></iframe>
@@ -87,6 +88,13 @@ export const SHELL = `<!doctype html>
         if (![...$("page").options].some((o) => o.value === data.path)) return;
         $("page").value = data.path;
         load();
+      } else if (data.type === "open") {
+        $("log").textContent = "The page opens " + data.path + " in the panel.";
+      } else if (data.type === "download") {
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(new Blob([data.file.text], { type: data.file.type }));
+        a.download = data.file.name;
+        a.click();
       } else if (data.type === "call") {
         const r = await run("function", data.fn, data.input);
         mine.postMessage({ type: "result", id: data.id, ...r });
@@ -97,9 +105,10 @@ export const SHELL = `<!doctype html>
       type: "init", v: e.data.v, lang, theme: theme(), brand: { name: "Deplo" },
       messages: { ...locales.en, ...locales[lang] },
       ...($("app").value ? { appId: $("app").value } : {}),
+      query: Object.fromEntries(new URLSearchParams($("query").value)),
     });
   });
-  for (const id of ["page", "lang", "app"]) $(id).onchange = load;
+  for (const id of ["page", "lang", "app", "query"]) $(id).onchange = load;
   $("mode").onchange = () => {
     document.documentElement.style.colorScheme = $("mode").value;
     port?.postMessage({ type: "theme", theme: theme() });
