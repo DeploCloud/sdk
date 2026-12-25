@@ -82,15 +82,40 @@ export const hostInputs = {
   }),
 } as const;
 
+export interface WebhookAnswer {
+  status: number;
+  headers?: Record<string, string>;
+  /** UTF-8 text, at most 1 MB. */
+  body?: string;
+}
+
+// Deplo serves it from the panel's own address: nothing that sets a cookie, redirects or speaks for Deplo.
+const ANSWER_HEADER =
+  /^(?:content-type|cache-control|retry-after|www-authenticate|etag|x-(?!deplo-)[a-z0-9!#$%&'*+.^_`|~-]{1,98})$/i;
+
+/** What the handler of a webhook with `sync` must return: anything else is a 502 to the caller. */
+export const webhookAnswer: z.ZodType<WebhookAnswer> = z.strictObject({
+  status: z.number().int().min(200).max(599),
+  headers: z
+    .record(z.string().regex(ANSWER_HEADER, "is not a header a webhook may answer"), headerValue)
+    .optional(),
+  body: z
+    .string()
+    .refine((b) => bytes(b) <= 1024 * 1024, "is over 1 MB")
+    .optional(),
+});
+
 /**
  * What lets a worker reach `url`: a declared `net.fetch` host on the standard port, else the
- * exact origin of a url setting declared with `net.fetch.configurable`; null is a refusal.
+ * exact origin of a url setting declared with `net.fetch.configurable`, else one of the
+ * `approved` origins when `net.fetch.approved` is declared; null is a refusal.
  */
 export function fetchDestination(
   permissions: readonly string[],
   url: string,
   settings: Record<string, string | null | undefined>,
-): { host: string } | { setting: string } | null {
+  approved: readonly string[] = [],
+): { host: string } | { setting: string } | { approved: string } | null {
   const target = URL.canParse(url) ? new URL(url) : null;
   if (target?.protocol !== "https:" || target.username || target.password) return null;
   if (!target.port && permissions.includes(`net.fetch: ${target.hostname}`))
@@ -100,6 +125,8 @@ export function fetchDestination(
     const set = name === "net.fetch.configurable" && settings[setting];
     if (set && URL.canParse(set) && new URL(set).origin === target.origin) return { setting };
   }
+  if (permissions.includes("net.fetch.approved") && approved.includes(target.origin))
+    return { approved: target.origin };
   return null;
 }
 

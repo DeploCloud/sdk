@@ -13,4 +13,8 @@ export interface WebhookRequest {
   query: Record<string, string>;
   /** The body as UTF-8 text, at most 256 KB. */
   body: string;
+  /** Only on a public webhook: what follows its id in the address, with no leading slash. */
+  path?: string;
+  /** Only on a public webhook: the caller's address, as Deplo saw it. */
+  ip?: string | null;
 }

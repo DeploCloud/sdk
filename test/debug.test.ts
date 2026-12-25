@@ -343,14 +343,21 @@ describe("the debug extension keeps up with the SDK", () => {
     expect([...actions, ...runtime].filter((a) => !called.has(a))).toEqual([]);
   });
 
-  test("every extension-only and parametrized permission is declared", () => {
+  test("every extension-only and parametrized permission is declared, but for the profile's", () => {
     const declared = new Set(manifest.permissions.map((p) => p.split(": ")[0]));
     const kinds = [...EXTENSION_ONLY_PERMISSIONS, ...PARAMETRIZED_PERMISSIONS];
-    expect(kinds.filter((k) => !declared.has(k))).toEqual([]);
+    expect(kinds.filter((k) => !declared.has(k))).toEqual(["net.fetch.approved"]);
   });
 
-  test("every schema field and enum value is used, but for the profile's and provides", () => {
-    expect(unused(manifestSchema, [manifest], "")).toEqual([".profile", ".provides"]);
+  test("every schema field and enum value is used, but for 0.14.0's and provides", () => {
+    // The Deplo in use still reads the 0.13.0 schema: a newer field would make it refuse the package.
+    expect(unused(manifestSchema, [manifest], "")).toEqual([
+      ".profile",
+      ".webhooks[].sync",
+      ".webhooks[].public",
+      ".ui.pages[].area",
+      ".provides",
+    ]);
     expect(variants.some((v) => v.name === "provides")).toBe(true);
   });
 

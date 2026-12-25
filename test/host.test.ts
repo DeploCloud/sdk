@@ -14,6 +14,7 @@ const db = {
         id: { type: "text" },
         ms: { type: "integer", nullable: true },
         ok: { type: "boolean", default: false },
+        label: { type: "text", nullable: true },
         at: { type: "timestamptz", default: "now" },
       },
       primaryKey: ["id"],
@@ -142,6 +143,158 @@ describe("FakeHost", () => {
       left: "b",
     });
   });
+});
+
+describe("FakeHost with the 0.14 calls", () => {
+  const table = "checks";
+
+  test("like needs text and matches without case in FakeHost", async () => {
+    const { run } = hostWith(
+      async () => {
+        await call("storage.insert", {
+          table,
+          rows: [
+            { id: "a", label: "Ann Smith", ms: 1 },
+            { id: "b", label: "100% È\nBob" },
+            { id: "c", label: "1000 (bob)" },
+            { id: "d" },
+          ],
+        });
+        const ids = async (where: object) =>
+          ((await call("storage.select", { table, columns: ["id"], where })) as { id: string }[])
+            .map((r) => r.id)
+            .join("");
+        return {
+          anywhere: await ids({ label: { like: "%SMITH%" } }),
+          whole: await ids({ label: { like: "ann" } }),
+          one: await ids({ label: { like: "ann_smith" } }),
+          acrossLines: await ids({ label: { like: "%è_bob" } }),
+          escaped: await ids({ label: { like: "100\\%%" } }),
+          literal: await ids({ label: { like: "%(bob)" } }),
+          withAnother: await ids({ label: { like: "%bob%", ne: "1000 (bob)" } }),
+          number: await code(call("storage.select", { table, where: { ms: { like: "1" } } })),
+          notText: await code(call("storage.select", { table, where: { label: { like: 1 } } })),
+          deleted: await call("storage.delete", { table, where: { label: { like: "%bob%" } } }),
+        };
+      },
+      {},
+      ["storage.read"],
+    );
+    expect(await run()).toEqual({
+      anywhere: "a",
+      whole: "",
+      one: "a",
+      acrossLines: "b",
+      escaped: "b",
+      literal: "c",
+      withAnother: "b",
+      number: "BAD_INPUT",
+      notText: "BAD_INPUT",
+      deleted: { count: 2 },
+    });
+  });
+
+  test("answers an instance action from answers, after its permission and its input", async () => {
+    const manifest = {
+      ...exampleManifest(),
+      profile: "hosting",
+      permissions: [...exampleManifest().permissions, "teams.suspend", "teams.rename"],
+    };
+    const { host, run } = hostWith(
+      async () => [
+        await call("teams.suspend", { teamId: "t" }),
+        await code(call("teams.suspend", { teamId: "t", payUrl: "http://pay.example" })),
+        await code(call("teams.rename", { teamId: "t", name: "B" })),
+        await code(call("teams.close", { teamId: "t" })),
+      ],
+      { manifest, answers: { "teams.suspend": { failed: [] } } },
+    );
+    expect(await run()).toEqual([{ failed: [] }, "BAD_INPUT", "UNAVAILABLE", "FORBIDDEN"]);
+    expect(host.calls).toHaveLength(4);
+  });
+
+  test("an approved origin is reached, and approving one needs a click", async () => {
+    const manifest = {
+      ...exampleManifest(),
+      profile: "hosting",
+      permissions: [...exampleManifest().permissions, "net.fetch.approved", "destinations.approve"],
+    };
+    const body = async () => [
+      await code(call("net.fetch", { url: "https://billing.example/hook" })),
+      await code(call("net.fetch", { url: "https://billing.example:8443/hook" })),
+      await code(
+        call("destinations.approve", { op: "approve", origin: "https://billing.example" }),
+      ),
+      await code(call("destinations.approve", { op: "list" })),
+    ];
+    const approved = [
+      { origin: "https://billing.example", private: false, approvedAt: "2026-12-25T00:00:00Z" },
+    ];
+    const { host, run } = hostWith(body, {
+      manifest,
+      worker: { functions: { "uptime.add_check": body }, schedules: { check: body } },
+      answers: { "destinations.approve": approved, "net.fetch": { status: 200 } },
+    });
+    expect(await run()).toEqual(["ok", "FORBIDDEN", "ok", "ok"]);
+    expect(await host.schedule("check")).toEqual(["ok", "FORBIDDEN", "FORBIDDEN", "ok"]);
+    host.answers["destinations.approve"] = (i: { op: string }) => (i.op === "list" ? [] : approved);
+    expect(await run()).toEqual(["FORBIDDEN", "FORBIDDEN", "ok", "ok"]);
+    delete host.answers["destinations.approve"];
+    expect(await run()).toEqual(["FORBIDDEN", "FORBIDDEN", "UNAVAILABLE", "UNAVAILABLE"]);
+  });
+
+  test("FakeHost.webhook resolves the answer of a sync webhook", async () => {
+    const got: unknown[] = [];
+    let answer: unknown = { status: 201, headers: { etag: "1" }, body: "{}" };
+    const handler = (request: unknown) => {
+      got.push(request);
+      return answer;
+    };
+    const { host } = hostWith(() => null, {
+      manifest: {
+        ...exampleManifest(),
+        profile: "hosting",
+        webhooks: [
+          { id: "billing", label: "Billing", sync: true, public: true },
+          { id: "push", label: "Push" },
+        ],
+      },
+      worker: { webhooks: { billing: handler, push: handler } },
+    });
+    expect(await host.webhook("billing", { method: "GET", path: "v1/ping" })).toEqual({
+      status: 201,
+      headers: { etag: "1" },
+      body: "{}",
+    });
+    expect(await host.webhook("push")).toBeUndefined();
+    const plain = { method: "POST", headers: {}, query: {}, body: "" };
+    expect(got).toEqual([{ ...plain, method: "GET", path: "v1/ping", ip: null }, plain]);
+    for (const bad of [null, { status: 200, headers: { location: "/" } }]) {
+      answer = bad;
+      expect(await code(host.webhook("billing"))).toBe("INTERNAL");
+      expect(await code(host.webhook("push"))).toBe("ok");
+    }
+  });
+});
+
+test("fetchDestination matches an approved origin exactly", () => {
+  const approved = ["https://billing.example:8443", "https://api.test"];
+  const to = (url: string, permissions = ["net.fetch.approved", "net.fetch: api.test"]) =>
+    fetchDestination(permissions, url, {}, approved);
+  expect(to("https://billing.example:8443/hook?a=1")).toEqual({
+    approved: "https://billing.example:8443",
+  });
+  expect(to("https://api.test/v1")).toEqual({ host: "api.test" });
+  for (const url of [
+    "https://billing.example/hook",
+    "https://billing.example:8444/hook",
+    "http://billing.example:8443/hook",
+    "https://a.billing.example:8443/hook",
+    "https://user:pass@billing.example:8443/hook",
+  ])
+    expect(to(url)).toBeNull();
+  expect(to("https://billing.example:8443/hook", ["net.fetch: api.test"])).toBeNull();
+  expect(fetchDestination(["net.fetch.approved"], "https://billing.example:8443/", {})).toBeNull();
 });
 
 test("a fetch reaches a declared host, or the exact origin a person set", () => {

@@ -119,7 +119,16 @@ export const manifestSchema = z
       )
       .optional(),
     webhooks: z
-      .array(z.strictObject({ id: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/), label: text }))
+      .array(
+        z.strictObject({
+          id: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
+          label: text,
+          /** The caller waits for what the handler returns, a WebhookAnswer. */
+          sync: z.boolean().optional(),
+          /** An address with no secret in it: the worker checks who calls. */
+          public: z.boolean().optional(),
+        }),
+      )
       .max(MAX_WEBHOOKS)
       .optional(),
     slots: z.strictObject({ "app.sidebar": slot.optional() }).optional(),
@@ -128,7 +137,16 @@ export const manifestSchema = z
         entry: inside("dist"),
         styles: inside("dist").optional(),
         icon: inside("static").optional(),
-        pages: z.array(z.strictObject({ path: pagePath, title: text })).optional(),
+        pages: z
+          .array(
+            z.strictObject({
+              path: pagePath,
+              title: text,
+              /** Outside every team, for the people holding a permission of reach "instance". */
+              area: z.literal("instance").optional(),
+            }),
+          )
+          .optional(),
       })
       .optional(),
     worker: z
@@ -164,7 +182,7 @@ export const manifestSchema = z
       if (problem) issue(problem, ["permissions", i]);
       if (granted.has(p)) issue(`"${p}" is listed twice`, ["permissions", i]);
       granted.add(p);
-      if (p.startsWith("net.fetch")) destinations++;
+      if (p.startsWith("net.fetch") && p !== "net.fetch.approved") destinations++;
     });
     if (destinations > MAX_DESTINATIONS)
       issue(`at most ${MAX_DESTINATIONS} outbound destinations`, ["permissions"]);
@@ -182,9 +200,15 @@ export const manifestSchema = z
     m.webhooks?.forEach((w, i) => {
       if (hooks.has(w.id)) issue(`webhook "${w.id}" is declared twice`, ["webhooks", i, "id"]);
       hooks.add(w.id);
+      if (w.public && !m.profile)
+        issue("a public webhook is only for an extension of the hosting profile", [
+          "webhooks",
+          i,
+          "public",
+        ]);
     });
 
-    const pages = new Set(m.ui?.pages?.map((p) => p.path));
+    const pages = new Map(m.ui?.pages?.map((p) => [p.path, p.area]));
     for (const name of SLOTS) {
       const s = m.slots?.[name];
       if (Boolean(s) !== granted.has(`ui.slot: ${name}`))
@@ -195,6 +219,12 @@ export const manifestSchema = z
       const opens = (path: string | undefined, at: PropertyKey[]) => {
         if (path !== undefined && !pages.has(path))
           issue(`"${path}" is not one of ui.pages`, ["slots", name, ...at]);
+        else if (path !== undefined && pages.get(path))
+          issue(`"${path}" is an instance page: a slot opens only pages of the team`, [
+            "slots",
+            name,
+            ...at,
+          ]);
       };
       opens(s?.page, ["page"]);
       s?.actions?.forEach((a, i) => {
@@ -230,6 +260,18 @@ export const manifestSchema = z
           fn,
         ]);
     }
+    const staffed = Object.values(m.actions ?? {}).some(
+      (entry) => own.get(readAction(entry).permission) === "instance",
+    );
+    m.ui?.pages?.forEach((p, i) => {
+      if (p.area && !staffed)
+        issue('an instance page needs a function whose permission has reach "instance"', [
+          "ui",
+          "pages",
+          i,
+          "area",
+        ]);
+    });
   });
 
 export type Manifest = z.output<typeof manifestSchema>;
@@ -260,7 +302,7 @@ function permissionProblem(
   if (isNeverGranted(p)) return `"${p}" is never granted to an extension`;
   const [name = "", arg] = p.split(": ", 2);
   if (arg === undefined) {
-    if (has(INSTANCE_ACTIONS, name))
+    if (has(INSTANCE_ACTIONS, name) || name === "net.fetch.approved")
       return profile ? undefined : `"${name}" is only for an extension of the hosting profile`;
     if (has(EXTENSION_ACTIONS, name) || has(EXTENSION_ONLY_PERMISSIONS, name)) return;
     if (has(PARAMETRIZED_PERMISSIONS, name))

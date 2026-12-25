@@ -66,6 +66,8 @@ export const EXTENSION_ONLY_PERMISSIONS = [
   "storage.write",
   "cron",
   "ui.toast",
+  /** Only with a profile: the origins approved with destinations.approve. */
+  "net.fetch.approved",
 ] as const;
 
 /** The same, with a parameter after a colon: `net.fetch: hooks.slack.com`. */

@@ -16,6 +16,16 @@ type Where = NonNullable<StorageSelectInput["where"]>;
 const comparable = (type: ColumnType | undefined, v: Scalar) =>
   type === "timestamptz" && typeof v === "string" ? Date.parse(v) : v;
 
+/** An SQL LIKE pattern as a RegExp, without case. */
+const likeness = (pattern: string) =>
+  new RegExp(
+    `^${pattern.replace(/\\([\s\S])|[%_]|[$()*+.?[\\\]^{|}/]/gu, (m, escaped?: string) =>
+      m === "%" ? ".*" : m === "_" ? "." : literal(escaped ?? m),
+    )}$`,
+    "isu",
+  );
+const literal = (c: string) => c.replace(/[$()*+.?[\\\]^{|}/]/, "\\$&");
+
 const OPS = {
   eq: (a, b) => a === b,
   ne: (a, b) => a !== b,
@@ -23,6 +33,7 @@ const OPS = {
   lte: (a, b) => a <= b,
   gt: (a, b) => a > b,
   gte: (a, b) => a >= b,
+  like: (a, b) => likeness(String(b)).test(String(a)),
 } satisfies Record<string, (a: NonNullable<Scalar>, b: NonNullable<Scalar>) => boolean>;
 
 /** The tables of db/schema.json in memory, answering the storage calls as Deplo's Postgres does. */
@@ -43,6 +54,10 @@ export class Tables {
 
   private matcher(name: string, where: Where = {}) {
     const { columns } = this.table(name, Object.keys(where));
+    for (const [c, cond] of Object.entries(where))
+      if (cond !== null && typeof cond === "object" && cond.like !== undefined)
+        if (columns[c]?.type !== "text")
+          throw new DeploError("BAD_INPUT", `Column "${c}" of "${name}" is not text.`);
     return (row: Row) =>
       Object.entries(where).every(([c, cond]) => {
         const type = columns[c]?.type;

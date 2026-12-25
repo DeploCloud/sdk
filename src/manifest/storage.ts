@@ -28,8 +28,13 @@ const comparison = z
     lte: scalar.optional(),
     gt: scalar.optional(),
     gte: scalar.optional(),
+    /** A text column only, without case: % is any text, _ one character, \ escapes either. */
+    like: z
+      .string()
+      .regex(/^(?:[^\\]|\\[\s\S])*$/, "must not end with a lone \\")
+      .optional(),
   })
-  .refine((c) => Object.keys(c).length > 0, "needs at least one of eq, ne, lt, lte, gt, gte");
+  .refine((c) => Object.keys(c).length > 0, "needs at least one of eq, ne, lt, lte, gt, gte, like");
 /** Every condition must hold; a bare value means eq, null means IS NULL. */
 const where = z.record(name, z.union([scalar, comparison]));
 const nonEmptyWhere = where.refine(

@@ -40,7 +40,42 @@ test("dev serves the page as Deplo does, runs the worker and rebuilds it", async
     expect((await run({})).status).toBe(403);
     expect((await run({ "x-deplo-dev": "1", host: "evil.test" })).status).toBe(403);
 
+    const manifest = join(root, "manifest.json");
+    const m = JSON.parse(readFileSync(manifest, "utf8"));
+    const hosting = {
+      profile: "hosting",
+      permissions: [...m.permissions, "teams.suspend"],
+      webhooks: [{ id: "billing", label: "Billing", sync: true, public: true }],
+    };
+    writeFileSync(manifest, JSON.stringify({ ...m, ...hosting }));
+    writeFileSync(
+      join(root, "dev.json"),
+      JSON.stringify({ answers: { "teams.suspend": { failed: ["web"] } } }),
+    );
     const worker = join(root, "src/worker.ts");
+    writeFileSync(
+      worker,
+      `${readFileSync(worker, "utf8")}
+export const webhooks = {
+  async billing({ path, ip }) {
+    const { failed } = await __deplo.call("teams.suspend", { teamId: "t" });
+    return { status: 200, body: JSON.stringify({ path, ip, failed }) };
+  },
+};
+`,
+    );
+    const hook = await fetch(`${url}/run`, {
+      method: "POST",
+      headers: { "x-deplo-dev": "1" },
+      body: JSON.stringify({ kind: "webhook", name: "billing", input: { path: "v1/ping" } }),
+    });
+    expect(await hook.json()).toMatchObject({
+      result: {
+        ok: true,
+        value: { status: 200, body: '{"path":"v1/ping","ip":null,"failed":["web"]}' },
+      },
+    });
+
     writeFileSync(worker, readFileSync(worker, "utf8").replace('"ok"', '"changed"'));
     expect(await (await run()).json()).toMatchObject({ result: { value: "changed" } });
   } finally {

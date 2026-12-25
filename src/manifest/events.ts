@@ -31,6 +31,7 @@ export const EVENTS = [
   "server.unmanageable",
   "server.agent_incompatible",
   "server.resources_high",
+  "server.ip_ports_not_moved",
   "server.disk_low",
   "server.cleanup_failed",
   "server.teardown_abandoned",
@@ -49,6 +50,7 @@ export const EVENTS = [
   "token.revoked",
   "team.two_factor_policy_changed",
   "team.ownership_changed",
+  "team.usage_high",
   "login.failed",
 ] as const;
 export type EventName = (typeof EVENTS)[number];

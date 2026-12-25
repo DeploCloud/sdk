@@ -11,6 +11,8 @@ import {
   parseManifest,
   readAction,
   SENSITIVE_EVENTS,
+  storageInputs,
+  webhookAnswer,
   writeInputs,
 } from "../src/manifest/index.js";
 import { exampleManifest } from "./fixtures.js";
@@ -257,7 +259,9 @@ describe("hostInputs", () => {
 
 test("every sensitive event is an event, and the names are unique", () => {
   for (const e of SENSITIVE_EVENTS) expect(EVENTS).toContain(e);
-  expect(new Set(EVENTS).size).toBe(47);
+  expect(new Set(EVENTS).size).toBe(49);
+  expect(EVENTS).toContain("team.usage_high");
+  expect(EVENTS).toContain("server.ip_ports_not_moved");
   expect(SENSITIVE_EVENTS).toHaveLength(16);
 });
 
@@ -403,6 +407,131 @@ describe("parseManifest", () => {
       m.storage.quotaMb = 101;
     }, /quotaMb/);
   });
+});
+
+describe("webhooks that answer, instance pages and approved destinations", () => {
+  const staff = {
+    name: "ext.uptime.view_overview",
+    label: "See the overview",
+    reach: "instance",
+    defaults: { owner: false, member: false, viewer: false },
+  };
+
+  test("public needs a profile, sync does not", () => {
+    const hook = (entry: object, profile?: string) =>
+      errors((m) => {
+        m.webhooks = [{ id: "billing", label: "Billing", ...entry }];
+        if (profile) m.profile = profile;
+      }).join("\n");
+    expect(hook({ sync: true })).toBe("");
+    expect(hook({ sync: false, public: false })).toBe("");
+    expect(hook({ sync: true, public: true })).toMatch(
+      /webhooks.0.public: a public webhook is only for an extension of the hosting profile/,
+    );
+    expect(hook({ sync: true, public: true }, "hosting")).toBe("");
+  });
+
+  test("an answer with set-cookie, location or x-deplo-* is refused", () => {
+    const takes = (headers: Record<string, string>) =>
+      webhookAnswer.safeParse({ status: 200, headers }).success;
+    for (const h of [
+      "content-type",
+      "Cache-Control",
+      "retry-after",
+      "www-authenticate",
+      "etag",
+      "x-request-id",
+    ])
+      expect(takes({ [h]: "1" }) ? h : "refused").toBe(h);
+    for (const h of [
+      "set-cookie",
+      "Set-Cookie",
+      "location",
+      "x-deplo-team",
+      "X-Deplo-Team",
+      "content-security-policy",
+      "x-",
+      "x-a b",
+    ])
+      expect(takes({ [h]: "1" }) ? h : "refused").toBe("refused");
+    expect(takes({ "x-a": "1\r\nset-cookie: a=b" })).toBe(false);
+  });
+
+  test("an answer has a status from 200 to 599 and at most 1 MB of body", () => {
+    const takes = (answer: unknown) => webhookAnswer.safeParse(answer).success;
+    expect(takes({ status: 200 })).toBe(true);
+    for (const status of [199, 600, 200.5, "200", undefined]) expect(takes({ status })).toBe(false);
+    expect(takes({ status: 200, body: "è".repeat(512 * 1024) })).toBe(true);
+    expect(takes({ status: 200, body: "è".repeat(512 * 1024 + 1) })).toBe(false);
+    expect(takes({ status: 200, body: { ok: true } })).toBe(false);
+    expect(takes({ status: 200, cookies: [] })).toBe(false);
+    expect(takes(null)).toBe(false);
+  });
+
+  test("an instance page needs a function of reach instance", () => {
+    const page = (change: (m: M) => void = () => {}) =>
+      errors((m) => {
+        m.ui.pages.push({ path: "/staff", title: "Staff", area: "instance" } as never);
+        change(m);
+      }).join("\n");
+    expect(page()).toMatch(/ui.pages.1.area: an instance page needs a function/);
+    expect(page((m) => m.user_permissions.push(staff))).toMatch(/needs a function/);
+    expect(
+      page((m) => {
+        m.user_permissions.push(staff);
+        m.actions["uptime.staff"] = staff.name;
+      }),
+    ).toBe("");
+    expect(
+      errors((m) => {
+        Object.assign(m.ui.pages[0] as object, { area: "team" });
+      }).join("\n"),
+    ).toMatch(/ui.pages.0.area/);
+  });
+
+  test("a slot cannot open an instance page", () => {
+    const slot = (open: (m: M) => void) =>
+      errors((m) => {
+        m.user_permissions.push(staff);
+        m.actions["uptime.staff"] = staff.name;
+        m.ui.pages.push({ path: "/staff", title: "Staff", area: "instance" } as never);
+        open(m);
+      }).join("\n");
+    expect(
+      slot((m) => {
+        m.slots["app.sidebar"].page = "/staff";
+      }),
+    ).toMatch(/"\/staff" is an instance page: a slot opens only pages of the team/);
+    expect(
+      slot((m) => m.slots["app.sidebar"].actions.push({ label: "x", page: "/staff" } as never)),
+    ).toMatch(/slots.app.sidebar.actions.1.page: "\/staff" is an instance page/);
+  });
+
+  test("net.fetch.approved needs a profile and is not one of the 5 destinations", () => {
+    fails(
+      (m) => m.permissions.push("net.fetch.approved"),
+      /"net.fetch.approved" is only for an extension of the hosting profile/,
+    );
+    const five = (m: M) => {
+      m.profile = "hosting";
+      for (const h of ["a.example", "b.example", "c.example", "d.example"])
+        m.permissions.push(`net.fetch: ${h}`);
+      m.permissions.push("net.fetch.approved");
+    };
+    expect(errors(five)).toEqual([]);
+    fails((m) => {
+      five(m);
+      m.permissions.push("net.fetch: e.example");
+    }, /at most 5 outbound/);
+    fails((m) => m.permissions.push("net.fetch.approved: a.example"), /takes no parameter/);
+  });
+});
+
+test("like is text, and its last character escapes nothing", () => {
+  const where = (like: unknown) =>
+    storageInputs["storage.select"].safeParse({ table: "t", where: { name: { like } } }).success;
+  for (const pattern of ["%ann%", "a_n", "100\\%", "\\\\", ""]) expect(where(pattern)).toBe(true);
+  for (const pattern of [1, null, true, "ann\\"]) expect(where(pattern)).toBe(false);
 });
 
 describe("compareSemver", () => {

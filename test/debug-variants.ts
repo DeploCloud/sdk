@@ -228,6 +228,17 @@ export const variants: Variant[] = [
   manifest("an instance action", /"teams.suspend" is only for an extension of the/, (m) => {
     m.permissions.push("teams.suspend");
   }),
+  manifest("a public webhook", /a public webhook is only for an extension of/, (m) => {
+    m.webhooks?.push({ id: "open", label: "Open", public: true });
+  }),
+  manifest("an instance page for nobody", /an instance page needs a function/, (m) => {
+    for (const p of m.user_permissions ?? []) if (p.reach === "instance") p.reach = "team";
+    m.ui?.pages?.push({ path: "/staff", title: "Staff", area: "instance" });
+  }),
+  manifest("a slot action on an instance page", /"\/staff" is an instance page/, (m) => {
+    m.ui?.pages?.push({ path: "/staff", title: "Staff", area: "instance" });
+    m.slots?.["app.sidebar"]?.actions?.push({ label: "x", page: "/staff" });
+  }),
   manifest("a storage quota over 1024 MB", /storage.quotaMb: Too big: expected/, (m) => {
     m.profile = "hosting";
     if (m.storage) m.storage.quotaMb = 1025;

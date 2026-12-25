@@ -134,7 +134,7 @@ describe("storage inputs", () => {
     const { "storage.update": update, "storage.delete": del } = storageInputs;
     expect(update.safeParse({ table: "notes", where: {}, set: { a: 1 } }).success).toBe(false);
     expect(del.safeParse({ table: "notes", where: {} }).success).toBe(false);
-    expect(del.safeParse({ table: "notes", where: { a: { like: "%" } } }).success).toBe(false);
+    expect(del.safeParse({ table: "notes", where: { a: { ilike: "%" } } }).success).toBe(false);
     const insert = storageInputs["storage.insert"];
     expect(insert.safeParse({ table: "notes", rows: [{ a: { nested: 1 } }] }).success).toBe(false);
     expect(insert.safeParse({ table: "Notes", rows: [{ a: 1 }] }).success).toBe(false);

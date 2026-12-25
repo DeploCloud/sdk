@@ -6,6 +6,8 @@ export {
   type HostCallInput,
   type HostCallOutputs,
   hostInputs,
+  type WebhookAnswer,
+  webhookAnswer,
 } from "./calls.js";
 export {
   DEPLO_CAPABILITIES,

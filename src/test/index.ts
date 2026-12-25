@@ -1,4 +1,5 @@
 import {
+  type ApprovedDestination,
   type EventName,
   type EventPayload,
   FETCH_LIMITS,
@@ -6,13 +7,16 @@ import {
   fetchDestination,
   type HostCallInput,
   hostInputs,
+  instanceInputs,
   type Manifest,
   parseDbSchema,
   parseManifest,
   STORAGE_CALLS,
   type StorageCall,
   storageInputs,
+  type WebhookAnswer,
   type WebhookRequest,
+  webhookAnswer,
   writeInputs,
 } from "../manifest/index.js";
 import { DeploError } from "../ui/index.js";
@@ -107,17 +111,29 @@ export class FakeHost {
     await this.run("events", event, { event, at: new Date().toISOString(), ...none, ...ids });
   }
 
-  /** A request to one of the manifest's webhooks. */
-  async webhook(id: string, request: Partial<WebhookRequest> = {}): Promise<void> {
-    if (!this.manifest.webhooks?.some((w) => w.id === id))
-      throw new DeploError("NOT_FOUND", `"${id}" is not in the manifest's webhooks.`);
-    await this.run("webhooks", id, {
+  /** A request to one of the manifest's webhooks: the checked answer of one with `sync`. */
+  async webhook(
+    id: string,
+    request: Partial<WebhookRequest> = {},
+  ): Promise<WebhookAnswer | undefined> {
+    const declared = this.manifest.webhooks?.find((w) => w.id === id);
+    if (!declared) throw new DeploError("NOT_FOUND", `"${id}" is not in the manifest's webhooks.`);
+    const answer = await this.run("webhooks", id, {
       method: "POST",
       headers: {},
       query: {},
       body: "",
+      ...(declared.public && { path: "", ip: null }),
       ...request,
     });
+    if (!declared.sync) return undefined;
+    const checked = webhookAnswer.safeParse(answer);
+    if (!checked.success)
+      throw new DeploError(
+        "INTERNAL",
+        `Deplo would answer 502 for webhooks["${id}"]: ${checked.error.message}`,
+      );
+    return checked.data;
   }
 
   // One run at a time, as Deplo does.
@@ -162,7 +178,12 @@ export class FakeHost {
     if (!own && !granted(permission))
       throw new DeploError("FORBIDDEN", `The manifest does not declare "${permission}".`);
 
-    const schemas: Record<string, Schema> = { ...hostInputs, ...storageInputs, ...writeInputs };
+    const schemas: Record<string, Schema> = {
+      ...hostInputs,
+      ...storageInputs,
+      ...writeInputs,
+      ...instanceInputs,
+    };
     const parsed = Object.hasOwn(schemas, action) ? schemas[action]?.safeParse(input) : null;
     if (parsed && !parsed.success)
       throw new DeploError("BAD_INPUT", `${action}: ${(parsed.error as Error).message}`);
@@ -181,6 +202,8 @@ export class FakeHost {
       else this.badges.delete(appId);
       return null;
     }
+    if (action === "destinations.approve" && (value as { op: string }).op === "approve" && !click)
+      throw new DeploError("FORBIDDEN", "Approving a destination needs a person's click.");
     return this.given(action, value);
   }
 
@@ -211,7 +234,20 @@ export class FakeHost {
   }
 
   private async fetched(input: HostCallInput<"net.fetch">): Promise<unknown> {
-    if (!fetchDestination(this.manifest.permissions, input.url, this.settings))
+    const { permissions } = this.manifest;
+    const approved =
+      permissions.includes("net.fetch.approved") &&
+      Object.hasOwn(this.answers, "destinations.approve")
+        ? (this.given("destinations.approve", { op: "list" }) as ApprovedDestination[])
+        : [];
+    if (
+      !fetchDestination(
+        permissions,
+        input.url,
+        this.settings,
+        approved.map((d) => d.origin),
+      )
+    )
       throw new DeploError("FORBIDDEN", `The manifest does not let it reach ${input.url}.`);
     if (!this.send) return this.given("net.fetch", input);
     const { url, method, headers, body } = input;
