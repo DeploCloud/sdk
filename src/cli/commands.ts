@@ -134,7 +134,7 @@ export function checkFile(
 }
 
 // Someone may pass the key itself where its path goes: an error must not repeat what it was given.
-function readUnnamed(path: string, what: string): Buffer {
+export function readUnnamed(path: string, what: string): Buffer {
   try {
     return readFileSync(path);
   } catch {

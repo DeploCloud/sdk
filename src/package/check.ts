@@ -72,8 +72,10 @@ function checkSizes(zip: Uint8Array): Entry[] {
     throw new Failure("size", `the archive is ${MB(zip.length)}, over ${MB(LIMITS.archive)}`);
   const all = readEntries(zip);
   const entries = all.filter((e) => !isDir(e));
-  if (entries.length > LIMITS.files)
-    throw new Failure("size", `${entries.length} files, over the limit of ${LIMITS.files}`);
+  // Not counted, or a package at the limit could not be signed.
+  const count = entries.filter((e) => e.name !== "signature.sig").length;
+  if (count > LIMITS.files)
+    throw new Failure("size", `${count} files, over the limit of ${LIMITS.files}`);
   const total = entries.reduce((n, e) => n + e.size, 0);
   if (total > LIMITS.unpacked)
     throw new Failure("size", `unpacked size ${MB(total)}, over ${MB(LIMITS.unpacked)}`);

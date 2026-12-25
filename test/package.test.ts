@@ -193,6 +193,43 @@ describe("signPackage", () => {
     expect(() => signPackage(enc("not a zip"), privateKey)).toThrow(/not a valid zip/);
   });
 
+  test("signPackage does not launder a symlink or a file written twice", () => {
+    const link = depx();
+    patchCentral(link, "static/icon.svg", (v, at) => {
+      v.setUint8(at + 5, 3);
+      v.setUint32(at + 38, 0o120777 << 16, true);
+    });
+    expect(() => signPackage(link, privateKey)).toThrow(/is a symlink/);
+    const files = exampleFiles();
+    files.set("dist/a.css", enc("a{}"));
+    files.set("dist/b.css", enc("b{}"));
+    const twice = depx(files);
+    patchCentral(twice, "dist/b.css", (v, at) => v.setUint8(at + 46 + "dist/".length, 0x61));
+    expect(() => signPackage(twice, privateKey)).toThrow(/appears twice/);
+  });
+
+  test("what is added after signPackage is refused, or changes no file", () => {
+    const zip = signPackage(depx(), privateKey);
+    const before = checkPackage(zip, { ...opts, publicKey });
+    if (!before.ok) throw new Error(before.message);
+    const tail = new Uint8Array([...zip, 1, 2, 3]);
+    expect(checkPackage(tail, { ...opts, publicKey })).toEqual(before);
+    const more = new Map(before.contents).set("dist/evil.mjs", enc("1"));
+    expect(failure(writeZip(more), { ...opts, publicKey }).check).toBe("checksums");
+    more.set("checksums.sha256", enc(checksumsFile(more)));
+    expect(failure(writeZip(more), { ...opts, publicKey }).check).toBe("signature");
+  });
+
+  test("a package with as many files as allowed can be signed", () => {
+    const files = exampleFiles();
+    // checksums.sha256 is one of the 100, signature.sig is not.
+    for (let i = files.size + 1; i < LIMITS.files; i++) files.set(`dist/${i}.css`, enc(`${i}`));
+    const zip = signPackage(depx(files), privateKey);
+    expect(checkPackage(zip, { ...opts, publicKey })).toMatchObject({ ok: true, verified: true });
+    files.set("dist/more.css", enc("x"));
+    expect(failure(depx(files)).message).toMatch(/101 files, over the limit of 100/);
+  });
+
   test("signPackage takes only an Ed25519 private key, and never repeats it", () => {
     const rsa = generateKeyPairSync("rsa", { modulusLength: 1024 }).privateKey;
     const broken = pem.replace("MC4C", "XXXX");

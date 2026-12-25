@@ -10,6 +10,7 @@ import {
   packageName,
   packProject,
   readManifest,
+  readUnnamed,
   signFile,
 } from "./commands.js";
 import { dev } from "./dev.js";
@@ -70,7 +71,8 @@ async function main(argv: string[], cwd: string): Promise<{ out: string; ok: boo
   }
   if (cmd === "check") {
     const file = resolve(cwd, arg ?? packageName(readManifest(cwd)));
-    const key = values["public-key"] && readFileSync(resolve(cwd, values["public-key"]), "utf8");
+    const keyFile = values["public-key"];
+    const key = keyFile && readUnnamed(resolve(cwd, keyFile), "the --public-key file").toString();
     const result = checkFile(file, values.deplo ?? null, key || undefined);
     return { out: describe(result), ok: result.ok };
   }
@@ -80,7 +82,8 @@ async function main(argv: string[], cwd: string): Promise<{ out: string; ok: boo
     if (!keyFile) throw new Error("sign needs --key-file <file>, the path of the private key");
     return { out: describe(signFile(resolve(cwd, arg), resolve(cwd, keyFile))), ok: true };
   }
-  throw new Error(`unknown command "${cmd}"\n\n${HELP}`);
+  // Not repeated: it may be a key.
+  throw new Error(`unknown command\n\n${HELP}`);
 }
 
 main(process.argv.slice(2), process.cwd()).then(

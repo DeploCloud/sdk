@@ -71,6 +71,20 @@ describe("deplo-ext sign", () => {
     expect(readFileSync(join(cwd, "b.depx")).equals(zip)).toBe(true);
   });
 
+  test("check and a wrong command do not print a key either", () => {
+    writeFileSync(join(cwd, "d.depx"), depx());
+    for (const args of [
+      ["check", "d.depx", "--public-key", secret],
+      ["check", "d.depx", "--public-key", pem],
+      [secret],
+      [pem],
+    ]) {
+      const r = run(...args);
+      expect(r.code).toBe(1);
+      expect(r.out).not.toContain(secret);
+    }
+  });
+
   test("a key given in place of its path is refused and never printed", () => {
     writeFileSync(join(cwd, "c.depx"), depx());
     for (const args of [
