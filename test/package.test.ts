@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { generateKeyPairSync, randomBytes, sign } from "node:crypto";
 import { deflateRawSync } from "node:zlib";
-import { checkPackage, checksumsFile, LIMITS, signedPayload } from "../src/package/index.js";
+import {
+  checkPackage,
+  checksumsFile,
+  LIMITS,
+  signedPayload,
+  signPackage,
+} from "../src/package/index.js";
 import { writeZip } from "../src/package/zip.js";
 import { depx, enc, exampleFiles, exampleManifest, patchCentral } from "./fixtures.js";
 
@@ -159,6 +165,41 @@ describe("3. checksums", () => {
       check: "checksums",
       message: "checksums.sha256 is missing",
     });
+  });
+});
+
+describe("signPackage", () => {
+  const pem = privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+
+  test("signPackage makes a package checkPackage verifies", () => {
+    for (const key of [privateKey, pem]) {
+      const zip = signPackage(depx(), key);
+      expect(checkPackage(zip, { ...opts, publicKey })).toMatchObject({ ok: true, verified: true });
+      expect(zip).toEqual(signed());
+    }
+  });
+
+  test("signPackage replaces an old signature", () => {
+    const other = generateKeyPairSync("ed25519");
+    const zip = signPackage(signed(exampleFiles(), other.privateKey), privateKey);
+    expect(checkPackage(zip, { ...opts, publicKey })).toMatchObject({ ok: true, verified: true });
+    expect(failure(zip, { ...opts, publicKey: other.publicKey }).check).toBe("signature");
+  });
+
+  test("signPackage refuses a package that does not pass the checks", () => {
+    const files = exampleFiles();
+    files.set("notes.txt", enc("x"));
+    expect(() => signPackage(depx(files), privateKey)).toThrow(/outside the .depx layout/);
+    expect(() => signPackage(enc("not a zip"), privateKey)).toThrow(/not a valid zip/);
+  });
+
+  test("signPackage takes only an Ed25519 private key, and never repeats it", () => {
+    const rsa = generateKeyPairSync("rsa", { modulusLength: 1024 }).privateKey;
+    const broken = pem.replace("MC4C", "XXXX");
+    for (const key of [rsa, publicKey, broken, "", "c2VjcmV0"])
+      expect(() => signPackage(depx(), key)).toThrow(
+        new TypeError("privateKey must be an unencrypted Ed25519 private key in PEM"),
+      );
   });
 });
 

@@ -1,3 +1,4 @@
+import { createPublicKey } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -9,7 +10,7 @@ import {
 } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { type Manifest, parseManifest, SLUG } from "../manifest/schema.js";
-import { type CheckResult, checkPackage, checksumsFile } from "../package/check.js";
+import { type CheckResult, checkPackage, checksumsFile, signPackage } from "../package/check.js";
 import { writeZip } from "../package/zip.js";
 import { projectFiles } from "./templates.js";
 
@@ -130,6 +131,24 @@ export function checkFile(
     deploVersion,
     publicKey: publicKeyPem,
   });
+}
+
+// Someone may pass the key itself where its path goes: an error must not repeat what it was given.
+function readUnnamed(path: string, what: string): Buffer {
+  try {
+    return readFileSync(path);
+  } catch {
+    throw new Error(`cannot read ${what}`);
+  }
+}
+
+/** Signs a .depx in place with the Ed25519 private key in the PEM file at `keyPath`. */
+export function signFile(path: string, keyPath: string): CheckResult {
+  const zip = new Uint8Array(readUnnamed(path, "the .depx file"));
+  const pem = readUnnamed(keyPath, "the --key-file: it takes the path of a PEM file").toString();
+  const signed = signPackage(zip, pem);
+  writeFileSync(path, signed);
+  return checkPackage(signed, { deploVersion: null, publicKey: createPublicKey(pem) });
 }
 
 export function describe(r: CheckResult): string {

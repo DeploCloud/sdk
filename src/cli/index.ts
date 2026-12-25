@@ -10,6 +10,7 @@ import {
   packageName,
   packProject,
   readManifest,
+  signFile,
 } from "./commands.js";
 import { dev } from "./dev.js";
 
@@ -28,6 +29,7 @@ Usage:
   deplo-ext check [file.depx]                     run the install checks on a package
       --deplo <version>       also check compat against this Deplo version
       --public-key <file>     verify signature.sig with this Ed25519 PEM key
+  deplo-ext sign <file.depx> --key-file <file>    sign a package with this Ed25519 PEM private key
 
 Options:
   -h, --help       show this help
@@ -46,6 +48,7 @@ async function main(argv: string[], cwd: string): Promise<{ out: string; ok: boo
       worker: { type: "boolean", default: true },
       deplo: { type: "string" },
       "public-key": { type: "string" },
+      "key-file": { type: "string" },
       port: { type: "string", default: "4400" },
     },
   });
@@ -71,6 +74,12 @@ async function main(argv: string[], cwd: string): Promise<{ out: string; ok: boo
     const result = checkFile(file, values.deplo ?? null, key || undefined);
     return { out: describe(result), ok: result.ok };
   }
+  if (cmd === "sign") {
+    if (!arg) throw new Error("sign needs a .depx file");
+    const keyFile = values["key-file"];
+    if (!keyFile) throw new Error("sign needs --key-file <file>, the path of the private key");
+    return { out: describe(signFile(resolve(cwd, arg), resolve(cwd, keyFile))), ok: true };
+  }
   throw new Error(`unknown command "${cmd}"\n\n${HELP}`);
 }
 
@@ -80,7 +89,9 @@ main(process.argv.slice(2), process.cwd()).then(
     if (!ok) process.exitCode = 1;
   },
   (e: Error) => {
-    console.error(`deplo-ext: ${e.message}`);
+    // parseArgs repeats an argument it does not know, which may be a key pasted on the command line.
+    const message = e.message.replace(/-----BEGIN[\s\S]*/, "[a PEM block]");
+    console.error(`deplo-ext: ${message}`);
     process.exitCode = 1;
   },
 );

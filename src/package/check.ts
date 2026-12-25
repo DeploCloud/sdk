@@ -1,4 +1,11 @@
-import { createHash, createPublicKey, type KeyObject, verify } from "node:crypto";
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  type KeyObject,
+  sign,
+  verify,
+} from "node:crypto";
 import { LOCALES } from "../manifest/catalog.js";
 import { parseDbSchema } from "../manifest/db.js";
 import { type Manifest, parseManifest } from "../manifest/schema.js";
@@ -6,7 +13,7 @@ import { compareSemver, SEMVER } from "../manifest/semver.js";
 import { type CheckName, Failure } from "./failure.js";
 import { LIMITS } from "./limits.js";
 import { codeFinding } from "./scan.js";
-import { type Entry, inflateEntry, readEntries } from "./zip.js";
+import { type Entry, inflateEntry, readEntries, writeZip } from "./zip.js";
 
 const TOP_FILES = ["manifest.json", "checksums.sha256", "signature.sig"];
 const TOP_DIRS = ["dist", "worker", "static", "locales", "db"];
@@ -168,6 +175,29 @@ export function signedPayload(files: ReadonlyMap<string, Uint8Array>): Uint8Arra
   out.set(manifest);
   out.set(checksums, manifest.length);
   return out;
+}
+
+/** The package with signature.sig made by `privateKey`, in place of any it had; it must pass the checks. */
+export function signPackage(zip: Uint8Array, privateKey: KeyObject | string): Uint8Array {
+  const key = ed25519Private(privateKey);
+  // Before the files are zipped again: that would turn a refused entry, like a symlink, into a good one.
+  const checked = checkPackage(zip, { deploVersion: null });
+  if (!checked.ok) throw new Error(`check failed (${checked.check}): ${checked.message}`);
+  const files = new Map(checked.contents);
+  files.set("signature.sig", new Uint8Array(sign(null, signedPayload(files), key)));
+  const signed = writeZip(files);
+  const result = checkPackage(signed, { deploVersion: null, publicKey: createPublicKey(key) });
+  if (!result.ok) throw new Error(`check failed (${result.check}): ${result.message}`);
+  return signed;
+}
+
+// One message for every bad key and no cause: neither may carry a piece of it.
+function ed25519Private(given: KeyObject | string): KeyObject {
+  try {
+    const key = typeof given === "string" ? createPrivateKey(given) : given;
+    if (key.type === "private" && key.asymmetricKeyType === "ed25519") return key;
+  } catch {}
+  throw new TypeError("privateKey must be an unencrypted Ed25519 private key in PEM");
 }
 
 /** Check 4: no signature is unverified, a signature that does not verify is rejected. */

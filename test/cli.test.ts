@@ -1,8 +1,10 @@
-import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { afterAll, describe, expect, test } from "bun:test";
+import { generateKeyPairSync } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildProject, checkFile, init, packProject } from "../src/cli/commands.js";
+import { depx } from "./fixtures.js";
 
 const cwd = mkdtempSync(join(tmpdir(), "deplo-ext-"));
 afterAll(() => rmSync(cwd, { recursive: true, force: true }));
@@ -32,6 +34,55 @@ test("a worker-only project packs without dist/", async () => {
   expect(result).toMatchObject({
     ok: true,
     files: ["checksums.sha256", "manifest.json", "worker/index.mjs"],
+  });
+});
+
+describe("deplo-ext sign", () => {
+  const cli = new URL("../src/cli/index.ts", import.meta.url).pathname;
+  const run = (...args: string[]) => {
+    const r = Bun.spawnSync([process.execPath, cli, ...args], { cwd });
+    return { code: r.exitCode, out: `${r.stdout}${r.stderr}` };
+  };
+  const pair = generateKeyPairSync("ed25519");
+  const pem = pair.privateKey.export({ format: "pem", type: "pkcs8" }).toString();
+  const secret = pem.split("\n")[1] as string;
+  writeFileSync(join(cwd, "key.pem"), pem, { mode: 0o600 });
+  writeFileSync(
+    join(cwd, "key.pub.pem"),
+    pair.publicKey.export({ format: "pem", type: "spki" }).toString(),
+  );
+
+  test("deplo-ext sign reads the key from a file and check --public-key passes", () => {
+    writeFileSync(join(cwd, "a.depx"), depx());
+    const sign = run("sign", "a.depx", "--key-file", "key.pem");
+    expect(sign).toMatchObject({ code: 0, out: expect.stringContaining("signature verified") });
+    const check = run("check", "a.depx", "--public-key", "key.pub.pem");
+    expect(check).toMatchObject({ code: 0, out: expect.stringContaining("signature verified") });
+  });
+
+  test("a refusal leaves the file as it was", () => {
+    const zip = depx();
+    writeFileSync(join(cwd, "b.depx"), zip);
+    expect(run("sign", "b.depx").out).toMatch(/--key-file/);
+    expect(run("sign", "--key-file", "key.pem").out).toMatch(/needs a .depx file/);
+    expect(run("sign", "b.depx", "--key-file", "key.pub.pem").code).toBe(1);
+    expect(readFileSync(join(cwd, "b.depx")).equals(zip)).toBe(true);
+  });
+
+  test("a key given in place of its path is refused and never printed", () => {
+    writeFileSync(join(cwd, "c.depx"), depx());
+    for (const args of [
+      ["c.depx", "--key-file", secret],
+      ["c.depx", `--key-file=${pem}`],
+      ["c.depx", "--key-file", pem],
+      ["c.depx", pem],
+      [pem, "--key-file", "key.pem"],
+      [secret, "--key-file", "key.pem"],
+    ]) {
+      const r = run("sign", ...args);
+      expect(r.code).toBe(1);
+      expect(r.out).not.toContain(secret);
+    }
   });
 });
 
