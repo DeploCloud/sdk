@@ -225,6 +225,13 @@ export const variants: Variant[] = [
   manifest("a storage quota over 100 MB", /storage.quotaMb: Too big/, (m) => {
     if (m.storage) m.storage.quotaMb = 101;
   }),
+  manifest("an instance action", /"teams.suspend" is only for an extension of the/, (m) => {
+    m.permissions.push("teams.suspend");
+  }),
+  manifest("a storage quota over 1024 MB", /storage.quotaMb: Too big: expected/, (m) => {
+    m.profile = "hosting";
+    if (m.storage) m.storage.quotaMb = 1025;
+  }),
   manifest("an unknown field", /Unrecognized key: "colour"/, (m) => {
     m.colour = "red";
   }),

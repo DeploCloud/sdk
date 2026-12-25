@@ -7,6 +7,7 @@ import {
   PARAMETRIZED_PERMISSIONS,
 } from "./catalog.js";
 import { EVENTS } from "./events.js";
+import { INSTANCE_ACTIONS, PROFILES } from "./instance.js";
 import { compareSemver, SEMVER } from "./semver.js";
 import { SLOTS } from "./slots.js";
 
@@ -18,6 +19,8 @@ const CRON = /^[0-9A-Za-z*,/-]+( [0-9A-Za-z*,/-]+){4}$/;
 const MAX_DESTINATIONS = 5;
 const MAX_SLOT_ACTIONS = 5;
 const MAX_WEBHOOKS = 5;
+const MAX_QUOTA_MB = 100;
+const MAX_PROFILE_QUOTA_MB = 1024;
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 /** What a function's input field can name: the kinds reach "resource" covers. */
@@ -87,6 +90,8 @@ export const manifestSchema = z
     version: semver,
     author: z.strictObject({ name: text, url: z.url({ protocol: /^https?$/ }).optional() }),
     license: text,
+    /** Only for an extension that ships signed inside a Deplo of that profile. */
+    profile: z.enum(PROFILES).optional(),
     compat: z.strictObject({
       apiVersion: z.literal("v1"),
       deploMin: semver,
@@ -134,7 +139,9 @@ export const manifestSchema = z
         memoryLimitMb: z.number().int().positive().max(64).optional(),
       })
       .optional(),
-    storage: z.strictObject({ quotaMb: z.number().int().positive().max(100) }).optional(),
+    storage: z
+      .strictObject({ quotaMb: z.number().int().positive().max(MAX_PROFILE_QUOTA_MB) })
+      .optional(),
     provides: z
       .never({ error: "provides is not supported in v1: provider contracts come later" })
       .optional(),
@@ -147,10 +154,13 @@ export const manifestSchema = z
     if (m.compat.deploMax && compareSemver(m.compat.deploMin, m.compat.deploMax) > 0)
       issue("deploMax is lower than deploMin", ["compat", "deploMax"]);
 
+    if (!m.profile && m.storage && m.storage.quotaMb > MAX_QUOTA_MB)
+      issue(`Too big: at most ${MAX_QUOTA_MB} without a profile`, ["storage", "quotaMb"]);
+
     const granted = new Set<string>();
     let destinations = 0;
     m.permissions.forEach((p, i) => {
-      const problem = permissionProblem(p, m.settings);
+      const problem = permissionProblem(p, m);
       if (problem) issue(problem, ["permissions", i]);
       if (granted.has(p)) issue(`"${p}" is listed twice`, ["permissions", i]);
       granted.add(p);
@@ -243,10 +253,15 @@ const has = (list: readonly string[], s: string) => list.includes(s);
 const isNeverGranted = (s: string) => has(NEVER_GRANTED, s);
 const isCapability = (s: string) => has(DEPLO_CAPABILITIES, s);
 
-function permissionProblem(p: string, settings: Manifest["settings"]): string | undefined {
+function permissionProblem(
+  p: string,
+  { settings, profile }: Pick<Manifest, "settings" | "profile">,
+): string | undefined {
   if (isNeverGranted(p)) return `"${p}" is never granted to an extension`;
   const [name = "", arg] = p.split(": ", 2);
   if (arg === undefined) {
+    if (has(INSTANCE_ACTIONS, name))
+      return profile ? undefined : `"${name}" is only for an extension of the hosting profile`;
     if (has(EXTENSION_ACTIONS, name) || has(EXTENSION_ONLY_PERMISSIONS, name)) return;
     if (has(PARAMETRIZED_PERMISSIONS, name))
       return `"${name}" needs a parameter: "${name}: <value>"`;

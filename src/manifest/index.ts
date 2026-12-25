@@ -35,6 +35,30 @@ export {
 export { type DbSchemaDiff, diffDbSchema } from "./db-diff.js";
 export { EVENTS, type EventName, type EventPayload, SENSITIVE_EVENTS } from "./events.js";
 export {
+  type AbuseResult,
+  type AbuseRow,
+  type AccountLink,
+  type ApprovedDestination,
+  type HostingSettings,
+  INSTANCE_ACTIONS,
+  type InstanceAction,
+  type InstanceApp,
+  type InstanceInput,
+  type InstanceOutputs,
+  type InstanceTeam,
+  type InstanceTemplate,
+  type InstanceUser,
+  type IpAssignment,
+  instanceInputs,
+  type PoolAddress,
+  PROFILES,
+  type Profile,
+  type ServerCapacity,
+  type TeamQuota,
+  type TeamUsage,
+  type UserExport,
+} from "./instance.js";
+export {
   type ActionEntry,
   type ActionPermission,
   type Manifest,

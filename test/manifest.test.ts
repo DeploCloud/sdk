@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   compareSemver,
   DEPLO_CAPABILITIES,
@@ -263,6 +264,14 @@ test("every sensitive event is an event, and the names are unique", () => {
 describe("parseManifest", () => {
   test("accepts the full example of extension-package.md §3", () => {
     expect(parseManifest(exampleManifest())).toMatchObject({ ok: true });
+  });
+
+  test("the 0.13.0 example manifests still validate unchanged", () => {
+    for (const name of ["debug", "uptime"]) {
+      const path = new URL(`../examples/${name}/manifest.json`, import.meta.url);
+      const json = JSON.parse(readFileSync(path, "utf8"));
+      expect(parseManifest(json)).toEqual({ ok: true, manifest: json });
+    }
   });
 
   test("an unknown field is an error, at the top and nested", () => {

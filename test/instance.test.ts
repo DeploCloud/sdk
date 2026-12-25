@@ -1,0 +1,189 @@
+import { describe, expect, test } from "bun:test";
+import {
+  EXTENSION_ACTIONS,
+  INSTANCE_ACTIONS,
+  type InstanceAction,
+  type InstanceInput,
+  type InstanceOutputs,
+  instanceInputs,
+  PROFILES,
+  parseManifest,
+} from "../src/manifest/index.js";
+import { exampleManifest } from "./fixtures.js";
+
+const manifestWith = (change: Record<string, unknown>, ...permissions: string[]) => {
+  const m = exampleManifest();
+  return parseManifest({ ...m, permissions: [...m.permissions, ...permissions], ...change });
+};
+const errors = (r: ReturnType<typeof parseManifest>) => (r.ok ? "" : r.errors.join("\n"));
+
+describe("profile", () => {
+  test("an instance action without a profile does not validate", () => {
+    for (const a of INSTANCE_ACTIONS)
+      expect(errors(manifestWith({}, a))).toContain(
+        `"${a}" is only for an extension of the hosting profile`,
+      );
+  });
+
+  test("an instance action with profile hosting validates", () => {
+    const r = manifestWith({ profile: "hosting" }, ...INSTANCE_ACTIONS);
+    expect(errors(r)).toBe("");
+    if (r.ok) expect(r.manifest.profile).toBe("hosting");
+    expect(errors(manifestWith({ profile: "hosting" }, "teams.suspend: x"))).toMatch(
+      /takes no parameter/,
+    );
+  });
+
+  test("an unknown profile does not validate", () => {
+    expect(PROFILES).toEqual(["hosting"]);
+    for (const profile of ["standard", "", null])
+      expect(errors(manifestWith({ profile }))).toMatch(/profile/);
+  });
+
+  test("quotaMb: 1024 with a profile, 101 refused without", () => {
+    const quota = (quotaMb: number, profile?: string) =>
+      errors(manifestWith({ storage: { quotaMb }, ...(profile && { profile }) }));
+    expect(quota(100)).toBe("");
+    expect(quota(101)).toMatch(/storage.quotaMb: Too big/);
+    expect(quota(1024, "hosting")).toBe("");
+    expect(quota(1025, "hosting")).toMatch(/storage.quotaMb: Too big/);
+  });
+});
+
+describe("instance actions", () => {
+  const ok = (action: InstanceAction, input: unknown) =>
+    instanceInputs[action].safeParse(input).success;
+
+  test("every instance action has an input schema", () => {
+    expect(INSTANCE_ACTIONS).toHaveLength(35);
+    expect(Object.keys(instanceInputs).sort()).toEqual([...INSTANCE_ACTIONS].sort());
+    const typed: (o: InstanceOutputs) => Record<InstanceAction, unknown> = (o) => o;
+    expect(typed).toBeFunction();
+  });
+
+  test("no instance action is also in EXTENSION_ACTIONS", () => {
+    const today = EXTENSION_ACTIONS as readonly string[];
+    expect(INSTANCE_ACTIONS.filter((a) => today.includes(a))).toEqual([]);
+    expect(today).toHaveLength(55);
+  });
+
+  // One good input for each action: an unknown field on it is always refused.
+  const good: { [A in InstanceAction]: InstanceInput<A> } = {
+    "users.provision": { email: "ann@example.com", name: "Ann", locale: "pt-BR" },
+    "users.read": { email: "ann@example.com" },
+    "users.update": { userId: "u", locale: "it" },
+    "users.activation_link": { userId: "u", send: true },
+    "users.login_link": { userId: "u", teamId: "t" },
+    "users.export": { userId: "u", cursor: "c" },
+    "teams.provision": { name: "A", ownerUserId: "u", preset: "one_app", deleteWhenEmpty: true },
+    "teams.rename": { teamId: "t", name: "B" },
+    "teams.suspend": { teamId: "t", reason: "unpaid", payUrl: "https://pay.example/1" },
+    "teams.reactivate": { teamId: "t" },
+    "teams.close": { teamId: "t", graceDays: 0 },
+    "teams.cancel_close": { teamId: "t" },
+    "teams.ceiling": { teamId: "t", preset: null },
+    "teams.quota": { teamId: "t", quota: { cpuMillis: 2000, maxApps: 0, upgradeUrl: null } },
+    "teams.smtp": { teamId: "t", open: true },
+    "apps.provision_template": {
+      teamId: "t",
+      templateSlug: "n8n",
+      serverId: "s",
+      inputs: { API_KEY: "k" },
+    },
+    "apps.suspend": { appId: "a", payUrl: null },
+    "apps.reactivate": { appId: "a" },
+    "apps.close": { appId: "a", reason: "ended" },
+    "apps.cancel_close": { appId: "a" },
+    "apps.move_server": { appId: "a", serverId: "s" },
+    "ip.pool.read": { serverId: "s" },
+    "ip.pool.set": { serverId: "s", address: "2001:db8::1", kind: null },
+    "ip.assign": { serverId: "s", address: "192.0.2.1", teamId: "t", billingClientRef: "42" },
+    "ip.release": { assignmentId: "i" },
+    "ip.history": { address: "192.0.2.1" },
+    "instance.teams.read": {},
+    "servers.capacity": {},
+    "usage.read": { teamId: "t", month: "previous" },
+    "templates.read": {},
+    "abuse.search": { ip: "192.0.2.1", at: "2026-12-25T10:00:00+01:00", windowMinutes: 10 },
+    "email.send": { to: "ann@example.com", subject: "Hi", text: "Hello\nAnn" },
+    "destinations.approve": { op: "approve", origin: "https://billing.example:8443" },
+    "hosting.settings.write": { op: "write", graceDays: 14 },
+    "servers.accept": { serverId: "s", accepted: false },
+  };
+
+  test("takes a good input of each action, and no unknown field", () => {
+    for (const a of INSTANCE_ACTIONS) {
+      expect(instanceInputs[a].safeParse(good[a]).error?.message ?? a).toBe(a);
+      expect(ok(a, { ...good[a], extra: 1 }) ? a : "refused").toBe("refused");
+    }
+  });
+
+  test("users.login_link takes a team or an App, not both", () => {
+    expect(ok("users.login_link", { userId: "u", appId: "a" })).toBe(true);
+    expect(ok("users.login_link", { userId: "u" })).toBe(false);
+    expect(ok("users.login_link", { userId: "u", teamId: "t", appId: "a" })).toBe(false);
+  });
+
+  test("a suspension's payUrl is left out, an https link or null, and stays as given", () => {
+    for (const [a, id] of [
+      ["teams.suspend", { teamId: "t" }],
+      ["apps.suspend", { appId: "a" }],
+    ] as const) {
+      for (const v of [id, { ...id, payUrl: "https://pay.example/2" }, { ...id, payUrl: null }])
+        expect<unknown>(instanceInputs[a].parse(v)).toStrictEqual(v);
+      expect(ok(a, { ...id, payUrl: "" })).toBe(false);
+      expect(ok(a, { ...id, payUrl: "http://pay.example" })).toBe(false);
+    }
+  });
+
+  test("an input says enough, and only one thing", () => {
+    const refused: [InstanceAction, unknown][] = [
+      ["users.provision", { email: "ann", name: "Ann", locale: "en" }],
+      ["users.provision", { email: "ann@example.com", name: "Ann", locale: "pt" }],
+      ["users.read", {}],
+      ["users.read", { userId: "u", email: "ann@example.com" }],
+      ["users.update", { userId: "u" }],
+      ["users.activation_link", { userId: "u" }],
+      ["teams.suspend", { teamId: "t", reason: "x".repeat(501) }],
+      ["teams.suspend", { teamId: "t", payUrl: "http://pay.example" }],
+      ["teams.close", { teamId: "t", graceDays: 366 }],
+      ["teams.ceiling", { teamId: "t" }],
+      ["teams.quota", { teamId: "t", quota: { cpuMillis: 1.5 } }],
+      ["teams.quota", { teamId: "t", quota: { cores: 2 } }],
+      ["apps.provision_template", { teamId: "t", templateSlug: "n8n", inputs: { key: "v" } }],
+      ["ip.pool.set", { serverId: "s", address: "example.com", kind: "shared" }],
+      ["ip.pool.set", { serverId: "s", address: "192.0.2.1", kind: "egress" }],
+      ["ip.history", {}],
+      ["instance.teams.read", { limit: 201 }],
+      ["abuse.search", { ip: "192.0.2.1", at: "yesterday", windowMinutes: 10 }],
+      ["email.send", { to: "ann@example.com", subject: "a\r\nBcc: b@example.com", text: "x" }],
+      ["hosting.settings.write", { op: "write" }],
+      ["hosting.settings.write", { op: "write", cpuOvercommit: 33 }],
+      ["hosting.settings.write", { op: "read", graceDays: 1 }],
+      ["destinations.approve", { op: "list", origin: "https://billing.example" }],
+      ["destinations.approve", { op: "remove", origin: "https://b.example", allowPrivate: true }],
+    ];
+    for (const [a, input] of refused)
+      expect(ok(a, input) ? `${a} took ${JSON.stringify(input)}` : "refused").toBe("refused");
+  });
+
+  test("a destination is an https origin and nothing more", () => {
+    const origin = (o: string) => ok("destinations.approve", { op: "approve", origin: o });
+    expect(origin("https://billing.example")).toBe(true);
+    for (const o of [
+      "http://billing.example",
+      "https://billing.example/",
+      "https://billing.example/hook",
+      "https://billing.example?x=1",
+      "https://user:pass@billing.example",
+      "https://Billing.example",
+      "https://billing.example:443",
+      "billing.example",
+    ])
+      expect(origin(o) ? o : "refused").toBe("refused");
+  });
+
+  test("instance.teams.read pages as every list does", () => {
+    expect(instanceInputs["instance.teams.read"].parse({})).toEqual({ limit: 50, offset: 0 });
+  });
+});

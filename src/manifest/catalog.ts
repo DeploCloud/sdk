@@ -140,6 +140,9 @@ export const NEVER_GRANTED = [
   "move_databases",
 ] as const satisfies readonly DeploCapability[];
 
+// Mirrors Deplo's lib/i18n/locales.ts.
+export const LOCALES = ["en", "it", "es", "de", "fr", "pt-BR"] as const;
+
 export type ExtensionAction = (typeof EXTENSION_ACTIONS)[number];
 export type ExtensionOnlyPermission = (typeof EXTENSION_ONLY_PERMISSIONS)[number];
 export type ParametrizedPermission = (typeof PARAMETRIZED_PERMISSIONS)[number];

@@ -349,8 +349,8 @@ describe("the debug extension keeps up with the SDK", () => {
     expect(kinds.filter((k) => !declared.has(k))).toEqual([]);
   });
 
-  test("every schema field and enum value is used, provides only in a broken variant", () => {
-    expect(unused(manifestSchema, [manifest], "")).toEqual([".provides"]);
+  test("every schema field and enum value is used, but for the profile's and provides", () => {
+    expect(unused(manifestSchema, [manifest], "")).toEqual([".profile", ".provides"]);
     expect(variants.some((v) => v.name === "provides")).toBe(true);
   });
 

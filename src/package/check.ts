@@ -1,4 +1,5 @@
 import { createHash, createPublicKey, type KeyObject, verify } from "node:crypto";
+import { LOCALES } from "../manifest/catalog.js";
 import { parseDbSchema } from "../manifest/db.js";
 import { type Manifest, parseManifest } from "../manifest/schema.js";
 import { compareSemver, SEMVER } from "../manifest/semver.js";
@@ -10,8 +11,6 @@ import { type Entry, inflateEntry, readEntries } from "./zip.js";
 const TOP_FILES = ["manifest.json", "checksums.sha256", "signature.sig"];
 const TOP_DIRS = ["dist", "worker", "static", "locales", "db"];
 const UNHASHED = ["checksums.sha256", "signature.sig"];
-// Deplo's lib/i18n/locales.ts.
-const LOCALES = ["en", "it", "es", "de", "fr", "pt-BR"];
 const MB = (n: number) => `${+(n / 1024 / 1024).toFixed(2)} MB`;
 
 export interface CheckOptions {
