@@ -1,10 +1,12 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { init } from "../src/cli/commands.js";
 import { dev } from "../src/cli/dev.js";
 
+// It bundles three times: slow on a busy machine.
+setDefaultTimeout(60_000);
 const cwd = mkdtempSync(join(tmpdir(), "deplo-dev-"));
 afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
@@ -50,7 +52,7 @@ test("dev serves the page as Deplo does, runs the worker and rebuilds it", async
     writeFileSync(manifest, JSON.stringify({ ...m, ...hosting }));
     writeFileSync(
       join(root, "dev.json"),
-      JSON.stringify({ answers: { "teams.suspend": { failed: ["web"] } } }),
+      JSON.stringify({ answers: { "teams.suspend": { accepted: true } } }),
     );
     const worker = join(root, "src/worker.ts");
     writeFileSync(
@@ -58,8 +60,8 @@ test("dev serves the page as Deplo does, runs the worker and rebuilds it", async
       `${readFileSync(worker, "utf8")}
 export const webhooks = {
   async billing({ path, ip }) {
-    const { failed } = await __deplo.call("teams.suspend", { teamId: "t" });
-    return { status: 200, body: JSON.stringify({ path, ip, failed }) };
+    const { accepted } = await __deplo.call("teams.suspend", { teamId: "t" });
+    return { status: 200, body: JSON.stringify({ path, ip, accepted }) };
   },
 };
 `,
@@ -72,7 +74,7 @@ export const webhooks = {
     expect(await hook.json()).toMatchObject({
       result: {
         ok: true,
-        value: { status: 200, body: '{"path":"v1/ping","ip":null,"failed":["web"]}' },
+        value: { status: 200, body: '{"path":"v1/ping","ip":null,"accepted":true}' },
       },
     });
 

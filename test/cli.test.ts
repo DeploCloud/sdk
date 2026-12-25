@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { buildProject, checkFile, init, packProject } from "../src/cli/commands.js";
 import { depx } from "./fixtures.js";
 
+// Each test starts processes or a bundler: slow on a busy machine.
+setDefaultTimeout(60_000);
 const cwd = mkdtempSync(join(tmpdir(), "deplo-ext-"));
 afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 

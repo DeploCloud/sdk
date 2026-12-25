@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { type DeploCapability, LOCALES } from "./catalog.js";
-import type { App } from "./writes.js";
+import type { Accepted, App } from "./writes.js";
 
 // The instance actions: only for an extension of a profile, which ships signed inside Deplo.
 // They stay out of EXTENSION_ACTIONS, so a manifest without `profile` cannot name one.
@@ -187,8 +187,15 @@ export const instanceInputs = {
     offset: z.number().int().min(0).max(10_000).default(0),
   }),
   "servers.capacity": z.strictObject({}),
-  /** The current month unless `month` says the previous one, of which only the traffic is kept. */
-  "usage.read": z.strictObject({ ...team, month: z.enum(["current", "previous"]).optional() }),
+  /**
+   * The current month unless `month` says the previous one, of which only the traffic is kept.
+   * With `appId`, an App of the team, its own numbers come too.
+   */
+  "usage.read": z.strictObject({
+    ...team,
+    appId: id.optional(),
+    month: z.enum(["current", "previous"]).optional(),
+  }),
   "templates.read": z.strictObject({ templateSlug: slug.optional() }),
   "abuse.search": z.strictObject({
     ip,
@@ -345,12 +352,16 @@ export interface InstanceApp extends LifecycleState {
   name: string;
   slug: string;
   url: string | null;
+  serverId: string;
+  status: App["status"];
 }
 
 export interface InstanceTeam extends LifecycleState {
   id: string;
   name: string;
   slug: string;
+  /** null when its owner's account is gone. */
+  ownerUserId: string | null;
   memberCount: number;
   appCount: number;
   databaseCount: number;
@@ -371,6 +382,15 @@ export interface ServerCapacity {
   /** null while the server has not said. */
   sharedUserIds: boolean | null;
   accepted: boolean;
+  online: boolean;
+}
+
+/** Of the previous month only the traffic is kept. */
+export interface AppUsage {
+  diskBytes: number | null;
+  trafficInBytes: number;
+  trafficOutBytes: number;
+  sampledAt: string | null;
 }
 
 export interface TeamUsage {
@@ -384,8 +404,12 @@ export interface TeamUsage {
     trafficOutBytes: number;
     sampledAt: string | null;
   } | null;
+  /** Of the backups kept now; null for the previous month. */
+  backupBytes: number | null;
   appCount: number;
   databaseCount: number;
+  /** Only when the input named the App; null while nothing has measured it. */
+  app?: AppUsage | null;
 }
 
 export interface InstanceTemplate {
@@ -394,6 +418,8 @@ export interface InstanceTemplate {
   variants: {
     slug: string;
     name: string;
+    /** It opens a port of the server, so its team needs an address to open it on. */
+    publishesPorts: boolean;
     inputs: { env: string; label: string; help: string; secret: boolean }[];
   }[];
 }
@@ -445,11 +471,14 @@ export interface HostingSettings {
   connectionLogDays: number;
   accessLogDays: number;
   cpuOvercommit: number;
-}
-
-/** Names of what did not stop or start: the state changed anyway. */
-interface Switched {
-  failed: string[];
+  /** The panel's address, with no trailing slash. */
+  panelUrl: string;
+  /** The panel has a brand of its own. */
+  brandSet: boolean;
+  /** New Apps are named in a domain of its own. */
+  appsZoneSet: boolean;
+  /** Deplo can send email. */
+  emailSet: boolean;
 }
 
 /** What each instance action resolves to. */
@@ -457,29 +486,31 @@ export interface InstanceOutputs {
   "users.provision": { userId: string };
   "users.read": InstanceUser | null;
   "users.update": null;
-  "users.activation_link": AccountLink | { sent: true };
+  "users.activation_link": AccountLink | { sent: true; expiresAt: string };
   "users.login_link": AccountLink;
   "users.export": UserExport;
   "teams.provision": { teamId: string; slug: string };
   "teams.rename": null;
-  "teams.suspend": Switched;
-  "teams.reactivate": Switched;
-  "teams.close": { closesAt: string };
-  "teams.cancel_close": null;
+  // Accepted: the state is written, and the containers and ports follow after the answer.
+  /** What has not stopped yet is in `pendingStops` of instance.teams.read. */
+  "teams.suspend": Accepted;
+  "teams.reactivate": Accepted;
+  "teams.close": Accepted & { closesAt: string };
+  "teams.cancel_close": Accepted;
   "teams.ceiling": null;
   "teams.quota": TeamQuota | null;
   /** Names of the servers that take it only at the team's next deploy there. */
   "teams.smtp": { notApplied: string[] };
   "apps.provision_template": App;
-  "apps.suspend": Switched;
-  "apps.reactivate": Switched;
-  "apps.close": { closesAt: string };
-  "apps.cancel_close": null;
-  "apps.move_server": { accepted: true };
+  "apps.suspend": Accepted;
+  "apps.reactivate": Accepted;
+  "apps.close": Accepted & { closesAt: string };
+  "apps.cancel_close": Accepted;
+  "apps.move_server": Accepted;
   "ip.pool.read": PoolAddress[];
   "ip.pool.set": null;
-  "ip.assign": { assignmentId: string };
-  "ip.release": null;
+  "ip.assign": Accepted & { assignmentId: string };
+  "ip.release": Accepted;
   /** Newest first. */
   "ip.history": IpAssignment[];
   "instance.teams.read": InstanceTeam[];

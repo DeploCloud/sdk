@@ -1,13 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import {
   EXTENSION_ACTIONS,
+  type HostingSettings,
   INSTANCE_ACTIONS,
   type InstanceAction,
+  type InstanceApp,
   type InstanceInput,
   type InstanceOutputs,
+  type InstanceTeam,
+  type InstanceTemplate,
   instanceInputs,
   PROFILES,
   parseManifest,
+  type ServerCapacity,
+  type TeamUsage,
 } from "../src/manifest/index.js";
 import { exampleManifest } from "./fixtures.js";
 
@@ -181,6 +187,63 @@ describe("instance actions", () => {
       "billing.example",
     ])
       expect(origin(o) ? o : "refused").toBe("refused");
+  });
+
+  test("a long action answers as soon as the state is written", () => {
+    const accepted = { accepted: true } as const;
+    const closesAt = "2027-01-01T00:00:00Z";
+    const long: Pick<
+      InstanceOutputs,
+      | `${"teams" | "apps"}.${"suspend" | "reactivate" | "close" | "cancel_close"}`
+      | "ip.assign"
+      | "ip.release"
+    > = {
+      "teams.suspend": accepted,
+      "teams.reactivate": accepted,
+      "teams.close": { ...accepted, closesAt },
+      "teams.cancel_close": accepted,
+      "apps.suspend": accepted,
+      "apps.reactivate": accepted,
+      "apps.close": { ...accepted, closesAt },
+      "apps.cancel_close": accepted,
+      "ip.assign": { ...accepted, assignmentId: "i" },
+      "ip.release": accepted,
+    };
+    expect(Object.values(long).every((o) => o.accepted)).toBe(true);
+  });
+
+  test("the reads say what the pages of the Hosting need", () => {
+    const team: Pick<InstanceTeam, "ownerUserId"> = { ownerUserId: null };
+    const app: Pick<InstanceApp, "serverId" | "status"> = { serverId: "s", status: "running" };
+    const settings: HostingSettings = {
+      graceDays: 7,
+      connectionLogDays: 30,
+      accessLogDays: 90,
+      cpuOvercommit: 4,
+      panelUrl: "https://panel.example",
+      brandSet: true,
+      appsZoneSet: false,
+      emailSet: false,
+    };
+    const online: ServerCapacity["online"] = true;
+    const variant: InstanceTemplate["variants"][number] = {
+      slug: "v",
+      name: "V",
+      publishesPorts: true,
+      inputs: [],
+    };
+    const sent: InstanceOutputs["users.activation_link"] = { sent: true, expiresAt: "2027-01-01" };
+    const usage: TeamUsage = {
+      quota: null,
+      usage: null,
+      backupBytes: 0,
+      appCount: 1,
+      databaseCount: 0,
+      app: { diskBytes: 1, trafficInBytes: 2, trafficOutBytes: 3, sampledAt: null },
+    };
+    expect([team, app, settings, online, variant, sent, usage]).toHaveLength(7);
+    expect(ok("usage.read", { teamId: "t", appId: "a", month: "previous" })).toBe(true);
+    expect(ok("usage.read", { appId: "a" })).toBe(false);
   });
 
   test("instance.teams.read pages as every list does", () => {
