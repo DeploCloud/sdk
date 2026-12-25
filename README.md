@@ -24,6 +24,11 @@ without it, so a server that only checks packages never installs its native bina
 | `@deplocloud/sdk/test` | `FakeHost`, a stand-in for Deplo that runs your worker in a test. |
 | `deplo-ext` (bin) | The command below. |
 
+**New in 0.14.0:** `sync` and `public` webhooks, instance pages, `profile`, `like`, the `Caller` of a
+function, `ui.query`, `ui.download` and `ui.open`. Set `compat.deploMin` to a Deplo release that has what
+you use: an older one refuses the new manifest fields, but not the rest, which fails only when it runs
+(no `caller`, `BAD_INPUT` for `like`, a click on a download that does nothing).
+
 ## `deplo-ext`
 
 | Command | What it does |
@@ -61,8 +66,10 @@ host.calls; // every call of the last run; also host.toasts, host.badges, host.s
 ```
 
 Both check permissions, inputs and the 100 calls of a run as Deplo does, and keep the storage in
-memory. Neither is the sandbox: the worker runs in Node, so its time and memory limits do not apply,
-and nobody's role is checked.
+memory. Neither is the sandbox: the worker runs in Node, so its time and memory limits do not apply.
+A function guarded by one of the extension's own permissions is `FORBIDDEN` to a person without it;
+one guarded by a Deplo capability always runs, because nobody's role is checked. Not checked either:
+whom `email.send` writes to, and `allowPrivate` of `destinations.approve`.
 
 ## Functions: `actions`
 
@@ -87,7 +94,8 @@ limited to some folders or projects can use it on the resources it reaches:
 
 The worker's `functions[name]` gets the page's input and, second, a `Caller`: the person who clicked,
 `{ userId, name, permissions }`, where `permissions` are those of this extension (`ext.<slug>.*`) that
-they hold. Deplo has already checked the function's own permission.
+they hold. An instance admin holds every one of reach `instance`, given or not. Deplo has already
+checked the function's own permission.
 
 ```ts
 export const functions = {
@@ -113,10 +121,21 @@ from the extension's card; a request to it runs `webhooks[id]` with a `WebhookRe
 With `"sync": true` the caller waits for what the handler returns, a `WebhookAnswer`
 (`{ status, headers?, body? }`, checked by `webhookAnswer`):
 
-- `status` is 200 to 599 and `body` is text, at most 1 MB.
-- `headers` may name only `content-type`, `cache-control`, `retry-after`, `www-authenticate`, `etag`
-  and `x-*`, never `x-deplo-*`.
-- Anything else, an error or a timeout is a 502 for the caller.
+- `status` is 200 to 599 and `body` is text. With 204, 205 and 304 leave `body` out.
+- The whole answer as JSON is at most 1,048,576 characters. Escapes count: a JSON `body` takes more
+  room than its own length.
+- `headers`, at most 20, may name only `content-type`, `cache-control`, `retry-after`,
+  `www-authenticate`, `etag` and `x-*`, never `x-deplo-*`, `x-middleware-*`, `x-accel-*` or
+  `x-sendfile*`.
+
+Deplo itself answers the caller with:
+
+| Status | When |
+| --- | --- |
+| `502` | The handler failed, or its answer breaks the rules above. |
+| `504` | The wait is over, the queue included. **The run goes on**, so the work may still be done: a caller that repeats must be safe to repeat. |
+| `503` | The extension is paused. It has `Retry-After`. |
+| `429` | Too many requests. It has `Retry-After`. |
 
 **Slots.** A slot draws in one of Deplo's own pages; the only one is `app.sidebar`, on an app's page.
 It needs both the `slots` entry and the `"ui.slot: app.sidebar"` permission:
@@ -182,8 +201,8 @@ ui.onTheme((theme) => console.log(theme.mode));
 | `query` | The query of the panel's address, as strings: `?customer=u_1` is `{ customer: "u_1" }`. Empty when there is none. |
 | `navigate(path)` | Shows another page of the extension, one of `ui.pages`. |
 | `call(fn, input?)` | Runs a function of this extension as the user; rejects with a `DeploError` and its `code`. |
-| `download({ name, type, text })` | Saves a file on the person's computer: `text/plain`, `application/json` or `text/csv`, at most 5 MB. |
-| `open(path)` | Leaves for a page of the panel, such as `/settings`: one leading `/`, no other site. |
+| `download({ name, type, text })` | Saves a file on the person's computer: `text/plain`, `application/json` or `text/csv`, at most 5 MB, with a name that ends in `.txt`, `.json` or `.csv` to match. |
+| `open(path)` | Leaves for a page of the panel, such as `/settings`: one leading `/`, no `//` even in the query (encode it), nothing under `/api`. |
 | `onTheme(listener)` | Called after each theme change; returns the unsubscribe. |
 
 `download` and `open` work only right after a click or a key: a page that prepares a file for long
@@ -371,21 +390,21 @@ permission with `reach: "instance"`. The page lives outside every team, and a sl
 | `teams.close` | `{ teamId, reason?, graceDays? }` | `{ accepted: true, closesAt }` |
 | `teams.cancel_close` | `{ teamId }` | `{ accepted: true }` |
 | `teams.ceiling` | `{ teamId, preset }`, `null` lifts it | `null` |
-| `teams.quota` | `{ teamId, quota }`, the whole quota: a field left out is not sold, `null` removes it | `TeamQuota` or `null` |
-| `teams.smtp` | `{ teamId, open }` | `{ notApplied }`, names of servers that wait for the next deploy |
-| `apps.provision_template` | `{ teamId, templateSlug, variantSlug?, name?, serverId?, inputs? }` | `App`, not deployed |
+| `teams.quota` | `{ teamId, quota }`, the whole quota: a field left out is not sold, `null` removes it; the ranges are Deplo's | `TeamQuota` or `null` |
+| `teams.smtp` | `{ teamId, open }` | `{ notApplied }`, names of servers that did not take it now: they do at their next link or the team's next deploy there |
+| `apps.provision_template` | `{ teamId, templateSlug, variantSlug?, name?, serverId?, inputs? }`, `name` at most 60 characters | `App`, not deployed |
 | `apps.suspend`, `apps.reactivate`, `apps.close`, `apps.cancel_close` | As the team's, with `appId` | As the team's |
 | `apps.move_server` | `{ appId, serverId }` | `{ accepted: true }` |
 | `ip.pool.read` | `{ serverId }` | `PoolAddress[]` |
 | `ip.pool.set` | `{ serverId, address, kind }`, `kind` is `shared`, `dedicated` or `null` for out of the pool | `null` |
 | `ip.assign` | `{ serverId, address, teamId, appId?, billingClientRef? }` | `{ accepted: true, assignmentId }` |
 | `ip.release` | `{ assignmentId }` | `{ accepted: true }` |
-| `ip.history` | `{ serverId?, address? }`, at least one | `IpAssignment[]` |
+| `ip.history` | `{ serverId?, address? }`, at least one | `IpAssignment[]`, newest first, the last 200 only |
 | `instance.teams.read` | `{ teamId?, limit?, offset? }` | `InstanceTeam[]`, with its `ownerUserId`; also `apps` when `teamId` is given, each with its `serverId` and `status` |
 | `servers.capacity` | `{}` | `ServerCapacity[]`, with `online` |
 | `usage.read` | `{ teamId, appId?, month? }`, `current` or `previous` | `TeamUsage`, with `backupBytes`; also `app` when `appId` is given, its disk and traffic |
 | `templates.read` | `{ templateSlug? }` | `InstanceTemplate[]`, whose variants say `publishesPorts` |
-| `abuse.search` | `{ ip, at, windowMinutes, port?, host? }` | `AbuseResult` |
+| `abuse.search` | `{ ip, at, windowMinutes, port?, host? }`, `windowMinutes` at most 1440 | `AbuseResult` |
 | `email.send` | `{ to, subject, text }`, to a user of this Deplo or the person who clicked | `null` |
 | `destinations.approve` | `{ op: "approve", origin, allowPrivate? }` (a click only), `{ op: "remove", origin }`, `{ op: "list" }` | `ApprovedDestination[]` |
 | `hosting.settings.write` | `{ op: "read" }`, `{ op: "write", graceDays?, connectionLogDays?, accessLogDays?, cpuOvercommit? }` | `HostingSettings`: the four values, `panelUrl`, and whether brand, apps' domain and email are set (`brandSet`, `appsZoneSet`, `emailSet`) |
