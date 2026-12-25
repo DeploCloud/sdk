@@ -18,8 +18,8 @@ without it, so a server that only checks packages never installs its native bina
 
 | Entry | What it gives you |
 | --- | --- |
-| `@deplocloud/sdk/manifest` | The strict `manifest.json` schema (`parseManifest`, `readAction`), the permission catalog names and `NEVER_GRANTED`; the `db/schema.json` schema (`parseDbSchema`, `diffDbSchema`); the inputs of every call a worker makes (`storageInputs`, `writeInputs`, `hostInputs`); the names of `EVENTS` and `SLOTS`. |
-| `@deplocloud/sdk/package` | `checkPackage(bytes, options)`: the install checks Deplo runs on a `.depx`, in order, first failure stops. |
+| `@deplocloud/sdk/manifest` | The strict `manifest.json` schema (`parseManifest`, `readAction`), the permission catalog names and `NEVER_GRANTED`; the `db/schema.json` schema (`parseDbSchema`, `diffDbSchema`); the inputs of every call a worker makes (`storageInputs`, `writeInputs`, `hostInputs`, `instanceInputs`); the names of `EVENTS` and `SLOTS`. |
+| `@deplocloud/sdk/package` | `checkPackage(bytes, options)`: the install checks Deplo runs on a `.depx`, in order, first failure stops. `signPackage(bytes, privateKey)`: the same package, signed. |
 | `@deplocloud/sdk/ui` | `defineUI()` for an extension page, and the Shell protocol types Deplo builds against. Browser only. |
 | `@deplocloud/sdk/test` | `FakeHost`, a stand-in for Deplo that runs your worker in a test. |
 | `deplo-ext` (bin) | The command below. |
@@ -33,6 +33,7 @@ without it, so a server that only checks packages never installs its native bina
 | `dev` | Serves the pages at `localhost:4400` (`--port`) in the frame Deplo uses, over a stand-in for Deplo, with a button for each function, schedule, event and webhook. |
 | `pack` | Writes `checksums.sha256` and `<slug>-<version>.depx`, then checks it. |
 | `check [file.depx]` | Runs the install checks on a package (default: the one `pack` would write). `--deplo <version>` checks `compat`, `--public-key <pem>` verifies the signature. |
+| `sign <file.depx> --key-file <pem>` | Signs a package in place with the Ed25519 private key in that file, never one on the command line. |
 
 ### Trying an extension: `dev` and `/test`
 
@@ -55,6 +56,7 @@ import * as worker from "./src/worker.ts";
 const host = new FakeHost({ manifest, worker, db, answers: { "apps.list": () => apps } });
 await host.call("uptime.add_check", { appId: "prj_1" }); // a click
 await host.schedule("check"); // or host.event(name, ids), host.webhook(id, request)
+await host.webhook("orders", { body }); // the checked answer of a webhook with "sync"
 host.calls; // every call of the last run; also host.toasts, host.badges, host.storage
 ```
 
@@ -98,6 +100,14 @@ from the extension's card; a request to it runs `webhooks[id]` with a `WebhookRe
 "webhooks": [{ "id": "github", "label": "Pushes from GitHub" }]
 ```
 
+With `"sync": true` the caller waits for what the handler returns, a `WebhookAnswer`
+(`{ status, headers?, body? }`, checked by `webhookAnswer`):
+
+- `status` is 200 to 599 and `body` is text, at most 1 MB.
+- `headers` may name only `content-type`, `cache-control`, `retry-after`, `www-authenticate`, `etag`
+  and `x-*`, never `x-deplo-*`.
+- Anything else, an error or a timeout is a 502 for the caller.
+
 **Slots.** A slot draws in one of Deplo's own pages; the only one is `app.sidebar`, on an app's page.
 It needs both the `slots` entry and the `"ui.slot: app.sidebar"` permission:
 
@@ -128,7 +138,8 @@ with `ui.slot`.
 | `ui.slot` | `{ slot, appId, badge: { label, tone? } \| null }` | `null` |
 
 - `net.fetch` reaches the hosts declared with `net.fetch: <host>`, on the standard port, and the exact
-  origin of the `url` setting named by `net.fetch.configurable: <setting>`. Sent bodies are at most
+  origin of the `url` setting named by `net.fetch.configurable: <setting>`. An extension of a
+  [profile](#the-hosting-profile) also reaches the origins approved for `net.fetch.approved`. Sent bodies are at most
   256 KB, answers 1 MB (`FETCH_LIMITS`).
 - A toast's `message` or a badge's `label` that is a key of `locales/` is shown in each person's
   language.
@@ -234,8 +245,9 @@ A worker reaches storage through `__deplo.call`:
 | `storage.delete` | `{ table, where }` | `storage.write` |
 
 `where` is `{ column: value }` for equality (`null` for IS NULL) or
-`{ column: { eq, ne, lt, lte, gt, gte } }`; every condition must hold, and `update` and `delete`
-need at least one.
+`{ column: { eq, ne, lt, lte, gt, gte, like } }`; every condition must hold, and `update` and `delete`
+need at least one. `like` is for `text` columns and ignores case: `%` is any text, `_` one character,
+and `\` before either makes it literal.
 
 ## Writes
 
@@ -307,6 +319,61 @@ answers `BAD_INPUT`. A database's connection string and password are never retur
 A secret is write-only: no action returns the value of a secret variable.
 `monitoring.manage` acts on the whole panel, not on one team: turning it off drops the history kept
 so far.
+
+## The hosting profile
+
+`"profile": "hosting"` is for the Hosting extension, which ships signed inside Deplo: Deplo refuses
+a package that declares it from anywhere else. Without it, `check` refuses all of this:
+
+| Field | What it opens |
+| --- | --- |
+| `permissions` | The instance actions below, which act on users, teams and servers of the whole panel. |
+| `"net.fetch.approved"` in `permissions` | `net.fetch` to the origins approved with `destinations.approve`, beyond the 5 declared ones. |
+| `webhooks[].public` | An address with no secret in it, and whatever follows it: the request also has `path`, with no leading slash, and `ip`. The worker checks who calls. |
+| `storage.quotaMb` | Up to 1024, instead of 100. |
+
+`"area": "instance"` on a page of `ui.pages` needs no profile, but a function guarded by a user
+permission with `reach: "instance"`. The page lives outside every team, and a slot cannot open it.
+
+`instanceInputs` holds the input schema of each instance action; `InstanceInput<A>` and
+`InstanceOutputs[A]` type a call.
+
+| Action | Input | Resolves to |
+| --- | --- | --- |
+| `users.provision` | `{ email, name, locale }`, a user with no password yet | `{ userId }`; a taken email is `CONFLICT` |
+| `users.read` | `{ userId }` or `{ email }` | `InstanceUser` or `null` |
+| `users.update` | `{ userId, name?, locale?, email? }`, the email only before activation | `null` |
+| `users.activation_link` | `{ userId, send }` | `AccountLink`, or `{ sent: true }` with `send` |
+| `users.login_link` | `{ userId, teamId }` or `{ userId, appId }` | `AccountLink`, single use |
+| `users.export` | `{ userId, cursor? }` | `UserExport`, a page at a time until its `cursor` is `null` |
+| `teams.provision` | `{ name, ownerUserId, preset, deleteWhenEmpty }`, `preset` is `one_app` or `managed` | `{ teamId, slug }` |
+| `teams.rename` | `{ teamId, name }` | `null` |
+| `teams.suspend` | `{ teamId, reason?, payUrl? }` | `{ failed }`, names of what did not stop. Again while it lasts, a `payUrl` replaces the link, `null` removes it, none keeps it |
+| `teams.reactivate` | `{ teamId }` | `{ failed }`, names of what did not start |
+| `teams.close` | `{ teamId, reason?, graceDays? }` | `{ closesAt }` |
+| `teams.cancel_close` | `{ teamId }` | `null` |
+| `teams.ceiling` | `{ teamId, preset }`, `null` lifts it | `null` |
+| `teams.quota` | `{ teamId, quota }`, the whole quota: a field left out is not sold, `null` removes it | `TeamQuota` or `null` |
+| `teams.smtp` | `{ teamId, open }` | `{ notApplied }`, names of servers that wait for the next deploy |
+| `apps.provision_template` | `{ teamId, templateSlug, variantSlug?, name?, serverId?, inputs? }` | `App`, not deployed |
+| `apps.suspend`, `apps.reactivate`, `apps.close`, `apps.cancel_close` | As the team's, with `appId` | As the team's |
+| `apps.move_server` | `{ appId, serverId }` | `{ accepted: true }` |
+| `ip.pool.read` | `{ serverId }` | `PoolAddress[]` |
+| `ip.pool.set` | `{ serverId, address, kind }`, `kind` is `shared`, `dedicated` or `null` for out of the pool | `null` |
+| `ip.assign` | `{ serverId, address, teamId, appId?, billingClientRef? }` | `{ assignmentId }` |
+| `ip.release` | `{ assignmentId }` | `null` |
+| `ip.history` | `{ serverId?, address? }`, at least one | `IpAssignment[]` |
+| `instance.teams.read` | `{ teamId?, limit?, offset? }` | `InstanceTeam[]`, with `apps` when `teamId` is given |
+| `servers.capacity` | `{}` | `ServerCapacity[]` |
+| `usage.read` | `{ teamId, month? }`, `current` or `previous` | `TeamUsage` |
+| `templates.read` | `{ templateSlug? }` | `InstanceTemplate[]` |
+| `abuse.search` | `{ ip, at, windowMinutes, port?, host? }` | `AbuseResult` |
+| `email.send` | `{ to, subject, text }`, to a user of this Deplo or the person who clicked | `null` |
+| `destinations.approve` | `{ op: "approve", origin, allowPrivate? }` (a click only), `{ op: "remove", origin }`, `{ op: "list" }` | `ApprovedDestination[]` |
+| `hosting.settings.write` | `{ op: "read" }`, `{ op: "write", graceDays?, connectionLogDays?, accessLogDays?, cpuOvercommit? }` | `HostingSettings` |
+| `servers.accept` | `{ serverId, accepted }` | `null` |
+
+In `FakeHost` and `dev.json`, the approved origins are those `answers["destinations.approve"]` gives.
 
 ## Examples
 
