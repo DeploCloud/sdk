@@ -84,26 +84,39 @@ export const hostInputs = {
 
 export interface WebhookAnswer {
   status: number;
+  /** At most 20, each once whatever its case. */
   headers?: Record<string, string>;
-  /** UTF-8 text, at most 1 MB. */
+  /** None, not even an empty one, with 204, 205 or 304. */
   body?: string;
 }
 
-// Deplo serves it from the panel's own address: nothing that sets a cookie, redirects or speaks for Deplo.
+/** The most a `sync` webhook answers: characters of the whole answer as JSON, escapes included. */
+const MAX_ANSWER_CHARS = 1024 * 1024;
+const NO_BODY = [204, 205, 304];
+// Deplo serves it from the panel's own address: nothing that sets a cookie, redirects, speaks for Deplo
+// or is an order to Next or to a proxy in front.
 const ANSWER_HEADER =
-  /^(?:content-type|cache-control|retry-after|www-authenticate|etag|x-(?!deplo-)[a-z0-9!#$%&'*+.^_`|~-]{1,98})$/i;
+  /^(?:content-type|cache-control|retry-after|www-authenticate|etag|x-(?!deplo-|middleware-|accel-|sendfile)[a-z0-9!#$%&'*+.^_`|~-]{1,98})$/i;
 
 /** What the handler of a webhook with `sync` must return: anything else is a 502 to the caller. */
-export const webhookAnswer: z.ZodType<WebhookAnswer> = z.strictObject({
-  status: z.number().int().min(200).max(599),
-  headers: z
-    .record(z.string().regex(ANSWER_HEADER, "is not a header a webhook may answer"), headerValue)
-    .optional(),
-  body: z
-    .string()
-    .refine((b) => bytes(b) <= 1024 * 1024, "is over 1 MB")
-    .optional(),
-});
+export const webhookAnswer: z.ZodType<WebhookAnswer> = z
+  .strictObject({
+    status: z.number().int().min(200).max(599),
+    headers: z
+      .record(z.string().regex(ANSWER_HEADER, "is not a header a webhook may answer"), headerValue)
+      .refine((h) => Object.keys(h).length <= FETCH_LIMITS.headers, "has too many headers")
+      .refine(
+        (h) => new Set(Object.keys(h).map((n) => n.toLowerCase())).size === Object.keys(h).length,
+        "has the same header twice",
+      )
+      .optional(),
+    body: z.string().optional(),
+  })
+  .refine((a) => a.body === undefined || !NO_BODY.includes(a.status), {
+    error: "must be left out with status 204, 205 and 304",
+    path: ["body"],
+  })
+  .refine((a) => JSON.stringify(a).length <= MAX_ANSWER_CHARS, "is over 1 MB as JSON");
 
 /**
  * What lets a worker reach `url`: a declared `net.fetch` host on the standard port, else the

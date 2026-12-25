@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import {
   compareSemver,
@@ -15,6 +16,7 @@ import {
   webhookAnswer,
   writeInputs,
 } from "../src/manifest/index.js";
+import { checkPackage } from "../src/package/index.js";
 import { exampleManifest } from "./fixtures.js";
 
 type M = ReturnType<typeof exampleManifest> & Record<string, unknown>;
@@ -270,12 +272,17 @@ describe("parseManifest", () => {
     expect(parseManifest(exampleManifest())).toMatchObject({ ok: true });
   });
 
-  test("the 0.13.0 example manifests still validate unchanged", () => {
-    for (const name of ["debug", "uptime"]) {
-      const path = new URL(`../examples/${name}/manifest.json`, import.meta.url);
-      const json = JSON.parse(readFileSync(path, "utf8"));
-      expect(parseManifest(json)).toEqual({ ok: true, manifest: json });
-    }
+  test("a package made for the 0.13.0 still validates unchanged", () => {
+    const zip = readFileSync(new URL("../examples/debug/debug-0.9.0.depx", import.meta.url));
+    // The package of 2026-12-22, not one packed again since.
+    expect(createHash("sha256").update(zip).digest("hex")).toBe(
+      "b41cb34e9b13dbd4e308cb6563025c988c25c2f92b3044595053d8cc563038aa",
+    );
+    const r = checkPackage(new Uint8Array(zip), { deploVersion: null });
+    if (!r.ok) throw new Error(r.message);
+    const json = JSON.parse(new TextDecoder().decode(r.contents.get("manifest.json")));
+    expect(r.manifest).toEqual(json);
+    expect(json.slug).toBe("debug");
   });
 
   test("an unknown field is an error, at the top and nested", () => {
@@ -449,6 +456,11 @@ describe("webhooks that answer, instance pages and approved destinations", () =>
       "location",
       "x-deplo-team",
       "X-Deplo-Team",
+      "x-middleware-next",
+      "X-Middleware-Rewrite",
+      "x-accel-redirect",
+      "x-sendfile",
+      "X-Sendfile-Type",
       "content-security-policy",
       "x-",
       "x-a b",
@@ -457,12 +469,36 @@ describe("webhooks that answer, instance pages and approved destinations", () =>
     expect(takes({ "x-a": "1\r\nset-cookie: a=b" })).toBe(false);
   });
 
-  test("an answer has a status from 200 to 599 and at most 1 MB of body", () => {
+  test("an answer has at most 20 headers, each once whatever its case", () => {
+    const takes = (names: string[]) =>
+      webhookAnswer.safeParse({
+        status: 200,
+        headers: Object.fromEntries(names.map((n) => [n, "1"])),
+      }).success;
+    const many = Array.from({ length: 21 }, (_, i) => `x-h${i}`);
+    expect(takes(many.slice(1))).toBe(true);
+    expect(takes(many)).toBe(false);
+    expect(takes(["Content-Type", "content-type"])).toBe(false);
+  });
+
+  test("an answer with status 204, 205 or 304 has no body, not even an empty one", () => {
+    for (const status of [204, 205, 304]) {
+      expect(webhookAnswer.safeParse({ status, headers: { etag: "1" } }).success).toBe(true);
+      for (const body of ["", "x"])
+        expect(webhookAnswer.safeParse({ status, body }).success).toBe(false);
+    }
+  });
+
+  test("an answer has a status from 200 to 599 and is at most 1 MB as JSON", () => {
     const takes = (answer: unknown) => webhookAnswer.safeParse(answer).success;
     expect(takes({ status: 200 })).toBe(true);
     for (const status of [199, 600, 200.5, "200", undefined]) expect(takes({ status })).toBe(false);
-    expect(takes({ status: 200, body: "è".repeat(512 * 1024) })).toBe(true);
-    expect(takes({ status: 200, body: "è".repeat(512 * 1024 + 1) })).toBe(false);
+    // What Deplo counts: the characters of the whole answer as JSON, escapes included.
+    const room = 1024 * 1024 - JSON.stringify({ status: 200, body: "" }).length;
+    expect(takes({ status: 200, body: "a".repeat(room) })).toBe(true);
+    expect(takes({ status: 200, body: "a".repeat(room + 1) })).toBe(false);
+    expect(takes({ status: 200, body: '"'.repeat(room / 2 + 1) })).toBe(false);
+    expect(takes({ status: 200, headers: { etag: "1" }, body: "a".repeat(room) })).toBe(false);
     expect(takes({ status: 200, body: { ok: true } })).toBe(false);
     expect(takes({ status: 200, cookies: [] })).toBe(false);
     expect(takes(null)).toBe(false);
@@ -487,6 +523,25 @@ describe("webhooks that answer, instance pages and approved destinations", () =>
         Object.assign(m.ui.pages[0] as object, { area: "team" });
       }).join("\n"),
     ).toMatch(/ui.pages.0.area/);
+  });
+
+  test("a page is not both of the team and of the instance, in either order", () => {
+    const twice = (...pages: object[]) =>
+      errors((m) => {
+        m.user_permissions.push(staff);
+        m.actions["uptime.staff"] = staff.name;
+        Object.assign(m.ui, { pages });
+      }).join("\n");
+    const team = { path: "/", title: "Uptime" };
+    const instance = { path: "/", title: "Staff", area: "instance" };
+    for (const pages of [
+      [team, instance],
+      [instance, team],
+      [instance, instance],
+    ])
+      expect(twice(...pages)).toMatch(/ui.pages.1.path: page "\/" is declared twice/);
+    // The 0.13.0 took this one.
+    expect(twice(team, team)).toBe("");
   });
 
   test("a slot cannot open an instance page", () => {

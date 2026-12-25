@@ -235,6 +235,9 @@ export const variants: Variant[] = [
     for (const p of m.user_permissions ?? []) if (p.reach === "instance") p.reach = "team";
     m.ui?.pages?.push({ path: "/staff", title: "Staff", area: "instance" });
   }),
+  manifest("a page of the team and of the instance", /page "\/" is declared twice/, (m) => {
+    m.ui?.pages?.push({ path: "/", title: "Staff", area: "instance" });
+  }),
   manifest("a slot action on an instance page", /"\/staff" is an instance page/, (m) => {
     m.ui?.pages?.push({ path: "/staff", title: "Staff", area: "instance" });
     m.slots?.["app.sidebar"]?.actions?.push({ label: "x", page: "/staff" });

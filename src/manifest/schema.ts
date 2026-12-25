@@ -263,7 +263,10 @@ export const manifestSchema = z
     const staffed = Object.values(m.actions ?? {}).some(
       (entry) => own.get(readAction(entry).permission) === "instance",
     );
-    m.ui?.pages?.forEach((p, i) => {
+    m.ui?.pages?.forEach((p, i, all) => {
+      // Two pages of the team on one path were valid before `area`.
+      if (all.slice(0, i).some((q) => q.path === p.path && (p.area || q.area)))
+        issue(`page "${p.path}" is declared twice`, ["ui", "pages", i, "path"]);
       if (p.area && !staffed)
         issue('an instance page needs a function whose permission has reach "instance"', [
           "ui",

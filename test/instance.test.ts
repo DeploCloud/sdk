@@ -173,6 +173,33 @@ describe("instance actions", () => {
       expect(ok(a, input) ? `${a} took ${JSON.stringify(input)}` : "refused").toBe("refused");
   });
 
+  test("a quota has the ranges Deplo takes", () => {
+    const ranges = {
+      cpuMillis: [10, 1_024_000],
+      memoryMb: [64, 16_777_216],
+      pids: [16, 4_194_304],
+      diskGb: [1, 1_048_576],
+      bandwidthMbit: [1, 1_000_000],
+      maxApps: [0, 100_000],
+      maxDatabases: [0, 100_000],
+      backupGb: [1, 1_048_576],
+    };
+    for (const [field, [min, max]] of Object.entries(ranges) as [string, [number, number]][]) {
+      const takes = (v: unknown) => ok("teams.quota", { teamId: "t", quota: { [field]: v } });
+      expect([field, takes(min), takes(max), takes(null)]).toEqual([field, true, true, true]);
+      expect([field, takes(min - 1), takes(max + 1)]).toEqual([field, false, false]);
+    }
+  });
+
+  test("an App's name and a search's window stop where Deplo's do", () => {
+    const named = (n: number) =>
+      ok("apps.provision_template", { teamId: "t", templateSlug: "n8n", name: "a".repeat(n) });
+    expect([named(60), named(61)]).toEqual([true, false]);
+    const window = (windowMinutes: number) =>
+      ok("abuse.search", { ip: "192.0.2.1", at: "2026-12-25T10:00:00Z", windowMinutes });
+    expect([window(1), window(1440), window(1441)]).toEqual([true, true, false]);
+  });
+
   test("a destination is an https origin and nothing more", () => {
     const origin = (o: string) => ok("destinations.approve", { op: "approve", origin: o });
     expect(origin("https://billing.example")).toBe(true);
@@ -189,7 +216,8 @@ describe("instance actions", () => {
       expect(origin(o) ? o : "refused").toBe("refused");
   });
 
-  test("a long action answers as soon as the state is written", () => {
+  // tsc checks these two: at run time they prove nothing about Deplo.
+  test("types: a long action resolves to accepted, with the ids to follow", () => {
     const accepted = { accepted: true } as const;
     const closesAt = "2027-01-01T00:00:00Z";
     const long: Pick<
@@ -209,10 +237,12 @@ describe("instance actions", () => {
       "ip.assign": { ...accepted, assignmentId: "i" },
       "ip.release": accepted,
     };
-    expect(Object.values(long).every((o) => o.accepted)).toBe(true);
+    // @ts-expect-error what did not stop is in pendingStops
+    void ((o: InstanceOutputs["teams.suspend"]) => o.failed);
+    void long;
   });
 
-  test("the reads say what the pages of the Hosting need", () => {
+  test("types: the reads say what the pages of the Hosting need", () => {
     const team: Pick<InstanceTeam, "ownerUserId"> = { ownerUserId: null };
     const app: Pick<InstanceApp, "serverId" | "status"> = { serverId: "s", status: "running" };
     const settings: HostingSettings = {
@@ -241,7 +271,10 @@ describe("instance actions", () => {
       databaseCount: 0,
       app: { diskBytes: 1, trafficInBytes: 2, trafficOutBytes: 3, sampledAt: null },
     };
-    expect([team, app, settings, online, variant, sent, usage]).toHaveLength(7);
+    void [team, app, settings, online, variant, sent, usage];
+  });
+
+  test("usage.read takes an App of the team, never an App alone", () => {
     expect(ok("usage.read", { teamId: "t", appId: "a", month: "previous" })).toBe(true);
     expect(ok("usage.read", { appId: "a" })).toBe(false);
   });

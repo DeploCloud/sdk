@@ -71,7 +71,7 @@ const origin = z
     (o) => o.startsWith("https://") && URL.canParse(o) && new URL(o).origin === o,
     "must be https://host[:port], in lower case and without the standard port",
   );
-const sold = z.number().int().min(0).nullable().optional();
+const sold = (min: number, max: number) => z.number().int().min(min).max(max).nullable().optional();
 const given = (v: object) => Object.values(v).filter((x) => x !== undefined).length;
 
 const team = { teamId: id };
@@ -125,14 +125,14 @@ export const instanceInputs = {
     ...team,
     quota: z
       .strictObject({
-        cpuMillis: sold,
-        memoryMb: sold,
-        pids: sold,
-        diskGb: sold,
-        bandwidthMbit: sold,
-        maxApps: sold,
-        maxDatabases: sold,
-        backupGb: sold,
+        cpuMillis: sold(10, 1_024_000),
+        memoryMb: sold(64, 16_777_216),
+        pids: sold(16, 4_194_304),
+        diskGb: sold(1, 1_048_576),
+        bandwidthMbit: sold(1, 1_000_000),
+        maxApps: sold(0, 100_000),
+        maxDatabases: sold(0, 100_000),
+        backupGb: sold(1, 1_048_576),
         upgradeUrl: httpsUrl.nullable().optional(),
       })
       .nullable(),
@@ -144,7 +144,7 @@ export const instanceInputs = {
     ...team,
     templateSlug: slug,
     variantSlug: slug.optional(),
-    name: name.optional(),
+    name: z.string().trim().min(1).max(60).optional(),
     serverId: id.optional(),
     inputs: z
       .record(
@@ -200,7 +200,7 @@ export const instanceInputs = {
   "abuse.search": z.strictObject({
     ip,
     at: z.iso.datetime({ offset: true }),
-    windowMinutes: z.number().int().min(1),
+    windowMinutes: z.number().int().min(1).max(1440),
     port: z.number().int().min(1).max(65535).optional(),
     host: z.string().min(1).max(253).optional(),
   }),
@@ -499,7 +499,7 @@ export interface InstanceOutputs {
   "teams.cancel_close": Accepted;
   "teams.ceiling": null;
   "teams.quota": TeamQuota | null;
-  /** Names of the servers that take it only at the team's next deploy there. */
+  /** Names of the servers that did not take it now: each does at its next link, or the team's next deploy there. */
   "teams.smtp": { notApplied: string[] };
   "apps.provision_template": App;
   "apps.suspend": Accepted;
@@ -511,7 +511,7 @@ export interface InstanceOutputs {
   "ip.pool.set": null;
   "ip.assign": Accepted & { assignmentId: string };
   "ip.release": Accepted;
-  /** Newest first. */
+  /** Newest first, the last 200 only: older ones are left out with no sign. */
   "ip.history": IpAssignment[];
   "instance.teams.read": InstanceTeam[];
   "servers.capacity": ServerCapacity[];
