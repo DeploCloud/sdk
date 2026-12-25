@@ -3,6 +3,8 @@ import {
   DeploError,
   defineUI,
   type InitMessage,
+  isDownload,
+  isPanelPath,
   type PageMessage,
   type ShellMessage,
 } from "../src/ui/index.js";
@@ -90,6 +92,65 @@ test("a page reads the query of the panel's address", async () => {
   expect((await defineUI()).query).toEqual({ customer: "u_1" });
   fakeShell(() => {});
   expect((await defineUI()).query).toEqual({});
+});
+
+test("isDownload takes a file whose name says its type", () => {
+  const takes = (name: unknown, type: unknown = "text/plain", text: unknown = "x") =>
+    isDownload({ name, type, text });
+  expect(takes("proof 2026-12-26.txt")).toBe(true);
+  expect(takes("Müller.TXT")).toBe(true);
+  expect(takes("ann.json", "application/json")).toBe(true);
+  expect(takes("ips.csv", "text/csv")).toBe(true);
+  for (const name of [
+    "invoice.bat",
+    "report.html",
+    "x.hta",
+    "a.command",
+    "ann.json",
+    "txt",
+    ".txt",
+    ".",
+    "..",
+    "",
+    "a/b.txt",
+    "a\\b.txt",
+    "a\nb.txt",
+    "fattura\u202Etxt.exe",
+    "fattura\u202Eexe.txt",
+    `${"a".repeat(197)}.txt`,
+    null,
+  ])
+    expect(takes(name) ? name : "refused").toBe("refused");
+  expect(takes(`${"a".repeat(196)}.txt`)).toBe(true);
+  expect(takes("a.txt", "text/html")).toBe(false);
+  expect(takes("a.txt", "toString")).toBe(false);
+  expect(takes("a.txt", "text/plain", 1)).toBe(false);
+  expect(takes("a.txt", "text/plain", "a".repeat(5 * 1024 * 1024))).toBe(true);
+  expect(takes("a.txt", "text/plain", "a".repeat(5 * 1024 * 1024 + 1))).toBe(false);
+  for (const v of [null, undefined, "a.txt", {}]) expect(isDownload(v)).toBe(false);
+});
+
+test("isPanelPath takes a page of the panel and no other address", () => {
+  for (const path of ["/", "/settings/brand?tab=logo#top", "/apis", "/team/api/x", "/a%20b"])
+    expect(isPanelPath(path) ? path : "refused").toBe(path);
+  for (const path of [
+    "/api",
+    "/api/login-link/tok",
+    "/api?x=1",
+    "/x/../api/login-link/tok",
+    "/./api/x",
+    "/%61pi/x",
+    "/x/%2e%2e/api/x",
+    "/%",
+    "//evil.example",
+    "/login?next=https://evil.example",
+    "/a\\b",
+    "/a\tb",
+    "settings",
+    `/${"a".repeat(2048)}`,
+    null,
+  ])
+    expect(isPanelPath(path) ? path : "refused").toBe("refused");
 });
 
 test("a page hands over a file and opens a page of the panel, only right after a gesture", async () => {

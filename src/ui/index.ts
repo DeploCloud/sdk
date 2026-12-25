@@ -160,14 +160,17 @@ export function defineUI(): Promise<UI> {
         if (!isDownload(file))
           throw new DeploError(
             "BAD_INPUT",
-            `a download needs a file name, one of DOWNLOAD_TYPES and at most ${MAX_DOWNLOAD_BYTES} bytes`,
+            `a download needs one of DOWNLOAD_TYPES, a file name that ends as its type and at most ${MAX_DOWNLOAD_BYTES} bytes`,
           );
         checkGesture();
         port1.postMessage({ type: "download", file } satisfies DownloadMessage);
       },
       open: (path) => {
         if (!isPanelPath(path))
-          throw new DeploError("BAD_INPUT", 'a path of the panel starts with one "/"');
+          throw new DeploError(
+            "BAD_INPUT",
+            'not a page of the panel: it starts with one "/", has no "//" or "\\" even in its query, and is not under "/api"',
+          );
         checkGesture();
         port1.postMessage({ type: "open", path } satisfies OpenMessage);
       },

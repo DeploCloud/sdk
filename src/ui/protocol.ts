@@ -98,12 +98,14 @@ export interface NavigateMessage {
   path: string;
 }
 
+/** What a file's name must end with, by type: the name decides what opens it. */
+const EXTENSIONS = { "text/plain": ".txt", "application/json": ".json", "text/csv": ".csv" };
 export const DOWNLOAD_TYPES = ["text/plain", "application/json", "text/csv"] as const;
 /** The most a page hands over in one file, in bytes of UTF-8. */
 export const MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024;
 
 export interface DownloadFile {
-  /** A file name, with no path. */
+  /** A file name with no path, ending as its type does: .txt, .json or .csv. */
   name: string;
   type: (typeof DOWNLOAD_TYPES)[number];
   text: string;
@@ -128,19 +130,24 @@ export function isDownload(v: unknown): v is DownloadFile {
   const { name, type, text } = (v ?? {}) as Record<string, unknown>;
   return (
     typeof name === "string" &&
-    /^[^/\\\p{Cc}]{1,200}$/u.test(name) &&
+    /^(?!\.)[^/\\\p{Cc}\p{Cf}]{1,200}$/u.test(name) &&
     (DOWNLOAD_TYPES as readonly unknown[]).includes(type) &&
+    name.toLowerCase().endsWith(EXTENSIONS[type as DownloadFile["type"]]) &&
     typeof text === "string" &&
     text.length <= MAX_DOWNLOAD_BYTES &&
     new TextEncoder().encode(text).length <= MAX_DOWNLOAD_BYTES
   );
 }
 
-/** A path inside the panel: one leading slash, and nothing a browser could read as another host. */
+/** A page of the panel: one leading slash, nothing a browser could read as another host, and not its API. */
 export function isPanelPath(v: unknown): v is string {
-  return (
-    typeof v === "string" && /^\/[^\\\p{Cc}]*$/u.test(v) && !v.includes("//") && v.length <= 2048
-  );
+  if (typeof v !== "string" || v.length > 2048) return false;
+  if (!/^\/[^\\\p{Cc}]*$/u.test(v) || v.includes("//")) return false;
+  try {
+    return !/^\/api(\/|$)/.test(decodeURIComponent(new URL(v, "https://panel.invalid").pathname));
+  } catch {
+    return false;
+  }
 }
 
 export interface DropdownOption {
