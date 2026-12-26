@@ -8,6 +8,14 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", className 
   return node;
 };
 
+// A report still to be made: its lines, and the round of a check on it.
+const DRAWING = `<svg width="126" height="118" viewBox="0 0 84 78" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" aria-hidden="true">
+  <rect x="3" y="7" width="58" height="68" rx="7" stroke-dasharray="3 4"/>
+  <path d="M29 26h21M29 41h17M29 56h21" stroke-dasharray="3 4"/>
+  <path d="m13 26 3 3 5-6m-8 18 3 3 5-6"/><circle cx="17" cy="56" r="3.5" stroke-dasharray="3 4"/>
+  <circle cx="64" cy="17" r="14" fill="var(--background)"/><path d="m60.5 11.5 8.5 5.5-8.5 5.5z" stroke-linejoin="round"/>
+</svg>`;
+
 const STATES: State[] = ["ok", "skipped", "unavailable", "error"];
 // A report saved by 0.3.0 has ok instead of state.
 const stateOf = (c: Check & { ok?: boolean }): State => c.state ?? (c.ok ? "ok" : "error");
@@ -41,7 +49,10 @@ function mount(ui: UI) {
     counts.replaceChildren();
     if (!report) {
       say("");
-      body.append(el("p", t("ui.empty"), "empty"));
+      const empty = el("div", "", "empty");
+      empty.innerHTML = DRAWING;
+      empty.append(el("p", t("ui.empty")));
+      body.append(empty);
       return;
     }
     for (const s of STATES) {

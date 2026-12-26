@@ -77,7 +77,7 @@ export const SHELL = `<!doctype html>
     port?.close();
     port = undefined;
     // A new query, so a changed fragment alone still reloads the frame.
-    $("frame").src = "/frame?" + Date.now() + "#" + $("page").value;
+    $("frame").src = "/frame?mode=" + $("mode").value + "&" + Date.now() + "#" + $("page").value;
   };
   addEventListener("message", (e) => {
     if (e.source !== $("frame").contentWindow || e.data?.type !== "deplo.connect" || !e.ports[0]) return;

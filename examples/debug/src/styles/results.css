@@ -10,16 +10,6 @@
   color: var(--destructive);
 }
 
-.empty {
-  max-width: none;
-  margin: 0;
-  padding: 32px 16px;
-  border: 1px dashed var(--border);
-  border-radius: var(--radius);
-  color: var(--muted-foreground);
-  text-align: center;
-}
-
 /* On a narrow screen the table scrolls inside its own box, never the page. */
 .table-scroll {
   overflow-x: auto;

@@ -8,6 +8,13 @@ const el = <K extends keyof HTMLElementTagNameMap>(
 ): HTMLElementTagNameMap[K] =>
   Object.assign(document.createElement(tag), { textContent: text }, props);
 
+// A monitor that watches nothing yet: its pulse goes flat, then out of what is known.
+const DRAWING = `<svg width="144" height="108" viewBox="0 0 96 72" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <rect x="3" y="3" width="90" height="54" rx="7"/>
+  <path d="M38 57v11m20-11v11M28 69h40"/>
+  <path d="M12 32h12l5-13 8 24 6-16 3 5h6"/><path d="M57 32h27" stroke-dasharray="3 4"/>
+</svg>`;
+
 function mount(ui: UI) {
   const { t } = ui;
   const status = el("p", "", { className: "status" });
@@ -72,6 +79,8 @@ function mount(ui: UI) {
         el("p", t("ui.slackError", { reason: o.slackError }), { className: "notice bad" }),
       );
 
+    const empty = el("div", "", { className: "empty", innerHTML: DRAWING });
+    empty.append(el("p", t("ui.empty")));
     parts.push(
       o.checks.length
         ? table(
@@ -96,7 +105,7 @@ function mount(ui: UI) {
               ];
             }),
           )
-        : el("p", t("ui.empty"), { className: "empty" }),
+        : empty,
     );
 
     if (o.apps.length) parts.push(addForm(o));

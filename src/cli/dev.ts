@@ -112,7 +112,7 @@ export async function dev(
   };
 
   const answer = async (req: IncomingMessage, res: ServerResponse) => {
-    const { pathname } = new URL(req.url ?? "/", "http://localhost");
+    const { pathname, searchParams } = new URL(req.url ?? "/", "http://localhost");
     const send = (type: string, body: string | Uint8Array, headers = {}, status = 200) =>
       res
         .writeHead(status, { "content-type": type, "cache-control": "no-store", ...headers })
@@ -135,7 +135,8 @@ export async function dev(
     if (pathname === "/frame") {
       const { ui } = host.manifest;
       if (!ui) return send("text/plain", "This extension has no page.", {}, 404);
-      const base = '<link rel="stylesheet" href="/base.css">';
+      // Dark before the page's own script runs: a browser paints it white until then.
+      const base = `<meta name="color-scheme" content="${searchParams.get("mode") === "dark" ? "dark" : "light"}"><link rel="stylesheet" href="/base.css">`;
       const style = ui.styles ? `<link rel="stylesheet" href="/files/${ui.styles}">` : "";
       return send(
         "text/html; charset=utf-8",

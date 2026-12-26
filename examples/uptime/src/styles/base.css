@@ -40,7 +40,6 @@ p {
 }
 
 .notice,
-.empty,
 .form {
   padding: 16px;
   border: 1px solid var(--border);
@@ -49,14 +48,6 @@ p {
 
 .notice.bad {
   border-color: var(--destructive);
-}
-
-.empty {
-  max-width: none;
-  padding: 32px 16px;
-  border-style: dashed;
-  color: var(--muted-foreground);
-  text-align: center;
 }
 
 @media (max-width: 480px) {
