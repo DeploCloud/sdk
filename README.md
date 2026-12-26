@@ -263,6 +263,7 @@ declares in `db/schema.json`:
 
 - Column types: `text`, `integer`, `bigint`, `boolean`, `real`, `timestamptz`. No JSON columns.
   A `default` is a literal of the column type, or `"now"` for `timestamptz`.
+  A `bigint` is read back as a JSON number, rounded beyond 2^53: keep a longer id in a `text` column.
 - Names match `^[a-z][a-z0-9_]{0,62}$`; `kv` and Postgres system columns are reserved. At most
   32 tables, 64 columns and 8 indexes a table (`DB_LIMITS`).
 - `check` refuses a broken `db/schema.json`. An update may only add: new tables, new nullable or
