@@ -82,6 +82,19 @@ describe("FakeHost", () => {
     expect(await code(host.schedule(id as string))).toBe("BAD_INPUT");
   });
 
+  test("a run says five toasts, and the next run five more", async () => {
+    const { host, run } = hostWith(
+      async () => {
+        for (let i = 0; i < 5; i++) await call("ui.toast", { message: "hi" });
+        return code(call("ui.toast", { message: "one too many" }));
+      },
+      {},
+      ["ui.toast"],
+    );
+    expect([await run(), await run()]).toEqual(["RATE_LIMITED", "RATE_LIMITED"]);
+    expect(host.toasts).toHaveLength(10);
+  });
+
   test("stops a run at Deplo's number of calls", async () => {
     const { run } = hostWith(
       async () => {
@@ -321,7 +334,7 @@ describe("FakeHost with the 0.14 calls", () => {
       answers: { "destinations.approve": approved, "net.fetch": { status: 200 } },
     });
     expect(await run()).toEqual(["ok", "FORBIDDEN", "ok", "ok"]);
-    expect(await host.schedule("check")).toEqual(["ok", "FORBIDDEN", "FORBIDDEN", "ok"]);
+    expect(await host.schedule("check")).toEqual(["ok", "FORBIDDEN", "BAD_INPUT", "ok"]);
     host.answers["destinations.approve"] = (i: { op: string }) => (i.op === "list" ? [] : approved);
     expect(await run()).toEqual(["FORBIDDEN", "FORBIDDEN", "ok", "ok"]);
     host.answers["destinations.approve"] = async (i: { op: string }) =>

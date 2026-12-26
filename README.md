@@ -163,7 +163,7 @@ with `ui.slot`.
 | --- | --- | --- |
 | `settings.read` | `{ name }`, one of the manifest's `settings` | its value, or `null` while unset. No permission needed. |
 | `net.fetch` | `{ url, method?, headers?, body? }`, HTTPS and text only | `{ status, headers, body, truncated }`. A redirect is not followed: it is the answer. |
-| `ui.toast` | `{ message, kind? }` | `null`. Only during a click: with no person it is `BAD_INPUT`. |
+| `ui.toast` | `{ message, kind? }` | `null`. Only during a click: with no person it is `BAD_INPUT`. At most 5 in a run. |
 | `ui.slot` | `{ slot, appId, badge: { label, tone? } \| null }` | `null` |
 
 - `net.fetch` reaches the hosts declared with `net.fetch: <host>`, on the standard port, and the exact

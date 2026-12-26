@@ -29,6 +29,7 @@ export { DeploError };
 
 /** What Deplo stops a run at. */
 export const CALLS_PER_RUN = 100;
+const TOASTS_PER_RUN = 5;
 
 /** The answer of each Deplo action: a value, or a function of its input that may throw a DeploError. */
 export type Answers = Record<string, unknown>;
@@ -206,6 +207,8 @@ export class FakeHost {
     if (action === "net.fetch") return this.fetched(value);
     if (action === "ui.toast") {
       if (!click) throw new DeploError("BAD_INPUT", "There is no person to show a toast to.");
+      if (this.calls.filter((c) => c.action === action && !c.error).length > TOASTS_PER_RUN)
+        throw new DeploError("RATE_LIMITED", `over ${TOASTS_PER_RUN} toasts in one run`);
       this.toasts.push(value);
       return null;
     }
@@ -216,7 +219,7 @@ export class FakeHost {
       return null;
     }
     if (action === "destinations.approve" && (value as { op: string }).op === "approve" && !click)
-      throw new DeploError("FORBIDDEN", "Approving a destination needs a person's click.");
+      throw new DeploError("BAD_INPUT", "only a person's click approves an address");
     return this.given(action, value);
   }
 
