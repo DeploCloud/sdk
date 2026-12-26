@@ -443,6 +443,9 @@ export type AbuseRow =
       destinationIp: string;
       destinationPort: number;
       egressIp: string;
+      /** Names as Docker had them then: all there is to go by when no App is recognised. */
+      container?: string;
+      network?: string;
     }
   | {
       kind: "visit";
@@ -453,6 +456,8 @@ export type AbuseRow =
       path: string;
       status: number;
       clientIp: string;
+      /** The Traefik router that answered. */
+      router?: string;
     };
 
 export interface AbuseServer {
@@ -486,7 +491,7 @@ export interface AbuseResult {
   matches: AbuseMatch[];
   /** How many servers had the address in the window, or have it today. */
   searched: number;
-  /** stopped: it answered, then no more, so its rows are only some. */
+  /** stopped: it answered, then no more, so its rows are only some. With searched 0: it could not say if the address is its own. */
   unreachable: (AbuseServer & {
     reason: "offline" | "stopped" | "outdated" | "removed";
   })[];
