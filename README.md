@@ -37,7 +37,7 @@ you use: an older one refuses the new manifest fields, but not the rest, which f
 | Command | What it does |
 | --- | --- |
 | `init <slug>` | Creates a minimal extension in `./<slug>`. `--no-ui` or `--no-worker` leaves one part out. |
-| `build` | Bundles `src/worker.ts` to `worker/` (ES2020) and `src/ui.ts` to `dist/` with Rolldown, an optional peer dependency: `bun add -d rolldown` (`init` adds it). |
+| `build` | Bundles `src/worker.ts` to `worker/` (ES2020) and `src/ui.ts` to `dist/` with Rolldown, an optional peer dependency: `bun add -d rolldown` (`init` adds it). `src/style.css` may `@import` other style sheets: see [Pages](#pages-ui). |
 | `dev` | Serves the pages at `localhost:4400` (`--port`) in the frame Deplo uses, over a stand-in for Deplo, with a button for each function, schedule, event and webhook. |
 | `pack` | Writes `checksums.sha256` and `<slug>-<version>.depx`, then checks it. |
 | `check [file.depx]` | Runs the install checks on a package (default: the one `pack` would write). `--deplo <version>` checks `compat`, `--public-key <pem>` verifies the signature. |
@@ -219,6 +219,17 @@ on the text and the controls, its mono on `code`, `kbd`, `pre` and `samp` (also 
 one with more than 1000 options keeps the browser's list, and so does one whose `mousedown` and
 `keydown` you `preventDefault()`.
 `deplo-ext dev` shows the browser's fonts and lists.
+
+**Split your styles into files.** Deplo links one style sheet, the one in `ui.styles`. Write as many as you like: `build` starts from
+`src/style.css` and puts each file in place of the `@import` that names it.
+
+```css
+@import "./styles/base.css";
+@import "./styles/pages.css";
+```
+
+A path starts from the file that writes it. Only a file of the extension works, without a media query
+or a layer: anything else stops the build. A `url()` is left as it is, so it always starts from `ui.styles`.
 
 The frame allows scripts only: a `<form>` cannot submit, so handle the button's click, and the page
 reaches no network of its own.

@@ -75,7 +75,27 @@ async function bundle(input: string, entry: string, platform: "browser" | "neutr
   }
 }
 
-/** Bundles src/worker.ts and src/ui.ts into the paths the manifest declares. */
+const CSS_IMPORT =
+  /\/\*[\s\S]*?\*\/|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|@import\b((?:"[^"]*"|'[^']*'|\([^)]*\)|[^;"'(])*);?/gi;
+const CSS_FILE = /^\s*(?:url\(\s*)?(?:"([^"]+)"|'([^']+)'|([^"'()\s]+))\s*\)?\s*$/i;
+
+/** A style sheet with every `@import` replaced by the file it names: Deplo links only one. */
+function styles(root: string, path: string, from: string[] = []): string {
+  const name = relative(root, path);
+  if (from.includes(path)) throw new Error(`${name} imports itself`);
+  const css = readFileSync(path, "utf8").replace(/^\uFEFF/, "");
+  return css.replace(CSS_IMPORT, (found, what?: string) => {
+    if (what === undefined) return found;
+    const file = CSS_FILE.exec(what)?.slice(1).find(Boolean);
+    if (!file || /^(\/|[a-z][a-z\d+.-]*:)/i.test(file))
+      throw new Error(`${name}: ${found} is refused, @import takes only a file of the extension`);
+    const next = join(dirname(path), file);
+    if (!existsSync(next)) throw new Error(`${name} imports ${file}, which is missing`);
+    return styles(root, next, [...from, path]);
+  });
+}
+
+/** Bundles src/worker.ts, src/ui.ts and src/style.css into the paths the manifest declares. */
 export async function buildProject(root: string): Promise<string> {
   const m = readManifest(root);
   const built: string[] = [];
@@ -90,7 +110,7 @@ export async function buildProject(root: string): Promise<string> {
     built.push(m.ui.entry);
     if (m.ui.styles) {
       mkdirSync(dirname(join(root, m.ui.styles)), { recursive: true });
-      writeFileSync(join(root, m.ui.styles), readFileSync(join(root, "src/style.css")));
+      writeFileSync(join(root, m.ui.styles), styles(root, join(root, "src/style.css")));
       built.push(m.ui.styles);
     }
   }

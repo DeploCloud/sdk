@@ -1,6 +1,14 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildProject, checkFile, init, packProject } from "../src/cli/commands.js";
@@ -47,6 +55,47 @@ test("build writes the styles where the manifest puts them, folder included", as
   writeFileSync(join(root, "manifest.json"), JSON.stringify(manifest));
   await buildProject(root);
   expect(packProject(root).result.ok).toBe(true);
+});
+
+describe("styles in more than one file", () => {
+  let n = 0;
+  const build = async (files: Record<string, string>) => {
+    const slug = `split-css-${n++}`;
+    init(cwd, slug, true, false, "0.4.0");
+    const root = join(cwd, slug);
+    mkdirSync(join(root, "src/pages"));
+    for (const [path, css] of Object.entries(files)) writeFileSync(join(root, "src", path), css);
+    await buildProject(root);
+    expect(readdirSync(join(root, "dist")).sort()).toEqual(["index.mjs", "style.css"]);
+    return readFileSync(join(root, "dist/style.css"), "utf8");
+  };
+
+  test("each @import becomes the file it names, in order and from its own folder", async () => {
+    const css = await build({
+      "style.css": `@import "./base.css";\n@import url(pages/a;b.css);\n.last{}`,
+      "base.css": "\uFEFF.base{}",
+      "pages/a;b.css": `@import '../deep.css'`,
+      "deep.css": ".deep{}",
+    });
+    expect(css.replace(/\s/g, "")).toBe(".base{}.deep{}.last{}");
+  });
+
+  test("a comment and a string that say @import stay as they are", async () => {
+    const css = `/* @import "./no.css"; */\n.a::after { content: "@import './no.css';"; }\n`;
+    expect(await build({ "style.css": css })).toBe(css);
+  });
+
+  test("an @import that could not work in the page stops the build", async () => {
+    for (const [css, why] of [
+      ['@import "./gone.css";', /src\/style\.css imports \.\/gone\.css, which is missing/],
+      ['@import "https://x.example/a.css";', /only a file of the extension/],
+      ['@import "//x.example/a.css";', /only a file of the extension/],
+      ['@import "./style.css" print;', /only a file of the extension/],
+      ["@import ;", /only a file of the extension/],
+      ['@import "./style.css";', /src\/style\.css imports itself/],
+    ] as const)
+      await expect(build({ "style.css": css })).rejects.toThrow(why);
+  });
 });
 
 test("a worker that imports a file while it runs is still built as one", async () => {
