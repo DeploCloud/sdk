@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildProject, checkFile, init, packProject } from "../src/cli/commands.js";
@@ -47,6 +47,23 @@ test("build writes the styles where the manifest puts them, folder included", as
   writeFileSync(join(root, "manifest.json"), JSON.stringify(manifest));
   await buildProject(root);
   expect(packProject(root).result.ok).toBe(true);
+});
+
+test("a worker that imports a file while it runs is still built as one", async () => {
+  init(cwd, "lazy-worker", false, true, "0.4.0");
+  const root = join(cwd, "lazy-worker");
+  writeFileSync(join(root, "src/late.ts"), "export const late = () => 1;\n");
+  writeFileSync(
+    join(root, "src/worker.ts"),
+    'export const schedules = { tick: async () => (await import("./late.js")).late() };\n',
+  );
+  await buildProject(root);
+  expect(readdirSync(join(root, "worker"))).toEqual(["index.mjs"]);
+  const worker = await import(join(root, "worker/index.mjs"));
+  expect(await worker.schedules.tick()).toBe(1);
+
+  writeFileSync(join(root, "src/worker.ts"), 'export const load = () => import("node:fs");\n');
+  await expect(buildProject(root)).rejects.toThrow(/imports node:fs/);
 });
 
 describe("deplo-ext sign", () => {

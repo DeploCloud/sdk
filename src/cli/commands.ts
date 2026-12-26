@@ -59,13 +59,16 @@ async function bundle(input: string, entry: string, platform: "browser" | "neutr
     output: {
       format: "esm",
       minify: true,
+      // Deplo loads the worker's one file: a second one could never be read.
+      codeSplitting: platform === "browser",
       entryFileNames: basename(entry),
       chunkFileNames: "[name]-[hash].mjs",
     },
   });
   for (const o of output) {
-    if (o.type === "chunk" && platform === "neutral" && o.imports.length)
-      throw new Error(`the worker imports ${o.imports.join(", ")}: it runs without Node or npm`);
+    const imports = o.type === "chunk" ? [...o.imports, ...o.dynamicImports] : [];
+    if (platform === "neutral" && imports.length)
+      throw new Error(`the worker imports ${imports.join(", ")}: it runs without Node or npm`);
     const path = join(root, dirname(entry), o.fileName);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, o.type === "chunk" ? o.code : o.source);
