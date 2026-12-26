@@ -214,6 +214,24 @@ describe("FakeHost keeps values as Postgres does", () => {
     });
     expect(answers).toEqual([{ ms: 7, label: "5" }]);
   });
+
+  test("a time comes back in UTC, written as Postgres writes it", async () => {
+    const times = ["2026-01-01T00:00:00.000Z", "2026-01-01T02:00:00.120+02:00", "2026-01-01"];
+    const answers = (await seeded(async () => {
+      await call("storage.delete", { table, where: { ms: { gt: 0 } } });
+      await call("storage.insert", {
+        table,
+        rows: [...times.map((at, i) => ({ id: `t${i}`, ms: 1, at })), { id: "t3", ms: 1 }],
+      });
+      return select({ columns: ["at"] });
+    })) as { at: string }[];
+    expect(answers.slice(0, 3).map((r) => r.at)).toEqual([
+      "2026-01-01T00:00:00+00:00",
+      "2026-01-01T00:00:00.12+00:00",
+      "2026-01-01T00:00:00+00:00",
+    ]);
+    expect(answers[3]?.at).toMatch(/^[\d-]+T[\d:.]+\+00:00$/);
+  });
 });
 
 describe("FakeHost with the 0.14 calls", () => {

@@ -27,8 +27,12 @@ const CASTS: Record<ColumnType, (v: Exclude<Scalar, null>) => Scalar | undefined
     const n = typeof v === "string" && v.trim() ? Number(v) : v;
     return typeof n === "number" && Number.isFinite(n) ? n : undefined;
   },
-  // shortcut: read back as it was written, where Postgres answers in UTC as "...+00:00"; when workers compare times as text.
-  timestamptz: (v) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : undefined),
+  // shortcut: to the millisecond, where Postgres keeps microseconds; when a worker needs them.
+  timestamptz: (v) => {
+    const at = typeof v === "string" ? new Date(v) : undefined;
+    if (!at || Number.isNaN(at.getTime())) return undefined;
+    return at.toISOString().replace(/\.?0*Z$/, "+00:00");
+  },
 };
 
 function cast(type: ColumnType, v: Scalar): Scalar {
