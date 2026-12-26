@@ -80,6 +80,18 @@ describe("FakeHost", () => {
     ]);
   });
 
+  test("refuses a GET with a body, as Deplo does", async () => {
+    const url = "https://hooks.slack.com/";
+    const { run } = hostWith(
+      async () => [
+        await code(call("net.fetch", { url, body: "x" })),
+        await code(call("net.fetch", { url, method: "POST", body: "x" })),
+      ],
+      { answers: { "net.fetch": { status: 200 } } },
+    );
+    expect(await run()).toEqual(["BAD_INPUT", "ok"]);
+  });
+
   test("answers from a value or a function, which may refuse", async () => {
     const { host, run } = hostWith(() => call("apps.read", { appId: "a" }), {
       answers: { "apps.read": (i: { appId: string }) => ({ id: i.appId }) },

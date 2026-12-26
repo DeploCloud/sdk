@@ -281,8 +281,10 @@ export class FakeHost {
     };
     if (!(await reached()))
       throw new DeploError("FORBIDDEN", `The manifest does not let it reach ${input.url}.`);
-    if (!this.send) return this.given("net.fetch", input);
     const { url, method, headers, body } = input;
+    if (body !== undefined && (method === "GET" || method === "HEAD"))
+      throw new DeploError("BAD_INPUT", `A ${method} request has no body.`);
+    if (!this.send) return this.given("net.fetch", input);
     const res = await this.send(url, { method, headers, body, redirect: "manual" }).catch((e) => {
       throw new DeploError("UNAVAILABLE", `The request failed: ${(e as Error).message}`);
     });
