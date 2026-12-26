@@ -15,7 +15,14 @@ export const STORAGE_CALLS = {
 } as const;
 export type StorageCall = keyof typeof STORAGE_CALLS;
 
-export const STORAGE_LIMITS = { keyLength: 200, rows: 100, selectLimit: 1000 } as const;
+/** `answerMb` is of one `storage.select`, `runMb` of everything one run reads. */
+export const STORAGE_LIMITS = {
+  keyLength: 200,
+  rows: 100,
+  selectLimit: 1000,
+  answerMb: 8,
+  runMb: 64,
+} as const;
 
 const name = z.string().regex(DB_NAME, "must be a table or column name");
 // A timestamptz travels as an ISO 8601 string.

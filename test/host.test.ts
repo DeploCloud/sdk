@@ -54,6 +54,32 @@ describe("FakeHost", () => {
     expect(await code(host.schedule("not-declared"))).toBe("NOT_FOUND");
   });
 
+  test("refuses a storage answer over 8 MB, and a run that reads over 64 MB", async () => {
+    const said = (p: Promise<unknown>) => p.then(() => "ok").catch((e) => e.message);
+    const read = (limit: number) =>
+      call("storage.select", { table: "checks", columns: ["label"], limit });
+    const { run } = hostWith(
+      async () => {
+        for (let i = 0; i < 9; i++)
+          await call("storage.insert", {
+            table: "checks",
+            rows: [{ id: String(i), label: "x".repeat(1024 * 1024 - 50) }],
+          });
+        const whole = await said(read(9));
+        const parts = [];
+        for (let i = 0; i < 9; i++) parts.push(await said(read(8)));
+        return [whole, parts.at(7), parts.at(8)];
+      },
+      {},
+      ["storage.read"],
+    );
+    expect(await run()).toEqual([
+      "One answer may hold 8 MB: ask for fewer rows or columns.",
+      "ok",
+      "One run may read 64 MB of storage.",
+    ]);
+  });
+
   test("answers from a value or a function, which may refuse", async () => {
     const { host, run } = hostWith(() => call("apps.read", { appId: "a" }), {
       answers: { "apps.read": (i: { appId: string }) => ({ id: i.appId }) },

@@ -15,6 +15,7 @@ import {
   parseManifest,
   readAction,
   STORAGE_CALLS,
+  STORAGE_LIMITS,
   type StorageCall,
   storageInputs,
   type WebhookAnswer,
@@ -30,6 +31,7 @@ export { DeploError };
 /** What Deplo stops a run at. */
 export const CALLS_PER_RUN = 100;
 const TOASTS_PER_RUN = 5;
+const MB = 1024 * 1024;
 
 /** The answer of each Deplo action: a value, or a function of its input that may throw a DeploError. */
 export type Answers = Record<string, unknown>;
@@ -79,6 +81,8 @@ export class FakeHost {
   private readonly tables;
   private readonly send;
   private queue: Promise<unknown> = Promise.resolve();
+  /** The bytes of storage the run has read. */
+  private read = 0;
 
   constructor(o: HostOptions) {
     const m = parseManifest(o.manifest);
@@ -157,6 +161,7 @@ export class FakeHost {
       if (typeof handler !== "function")
         throw new DeploError("UNAVAILABLE", `The worker exports no ${group}["${name}"].`);
       this.calls = [];
+      this.read = 0;
       const host = { call: (action: string, sent: unknown) => this.answer(action, sent, !!caller) };
       (globalThis as { __deplo?: unknown }).__deplo = host;
       return crossVm(await handler(crossVm(input), caller && crossVm(caller)));
@@ -239,14 +244,29 @@ export class FakeHost {
   private stored(call: StorageCall, input: never): unknown {
     if (call === "storage.read") {
       const { key } = input as { key: string };
-      return this.storage.get(key) ?? null;
+      return this.taken([this.storage.get(key) ?? null])[0];
     }
     if (call === "storage.write") {
       const { key, value } = input as { key: string; value: unknown };
       this.storage.set(key, value);
       return null;
     }
-    return this.tables[call.slice("storage.".length) as "select"](input);
+    const answer = this.tables[call.slice("storage.".length) as "select"](input);
+    return call === "storage.select" ? this.taken(answer, STORAGE_LIMITS.answerMb) : answer;
+  }
+
+  /** `rows`, if they fit in one answer and in what the run may still read. */
+  private taken<T>(rows: T[], answerMb: number = STORAGE_LIMITS.runMb): T[] {
+    const bytes = rows.reduce((n, r) => n + Buffer.byteLength(JSON.stringify(r)), 0);
+    if (this.read + bytes > STORAGE_LIMITS.runMb * MB)
+      throw new DeploError("BAD_INPUT", `One run may read ${STORAGE_LIMITS.runMb} MB of storage.`);
+    if (bytes > answerMb * MB)
+      throw new DeploError(
+        "BAD_INPUT",
+        `One answer may hold ${answerMb} MB: ask for fewer rows or columns.`,
+      );
+    this.read += bytes;
+    return rows;
   }
 
   private async fetched(input: HostCallInput<"net.fetch">): Promise<unknown> {

@@ -300,6 +300,9 @@ A worker reaches storage through `__deplo.call`:
 need at least one. `like` is for `text` columns and ignores case: `%` is any text, `_` one character,
 and `\` before either makes it literal.
 
+One answer of `storage.select` holds at most 8 MB, and one run reads at most 64 MB
+(`STORAGE_LIMITS`): past either the call is `BAD_INPUT`.
+
 ## Writes
 
 `writeInputs` in `@deplocloud/sdk/manifest` holds the input schema of every write Deplo runs; each
