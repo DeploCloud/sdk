@@ -1,0 +1,114 @@
+.status {
+  color: var(--muted-foreground);
+}
+
+.status:empty {
+  display: none;
+}
+
+.status.failed {
+  color: var(--destructive);
+}
+
+.empty {
+  max-width: none;
+  margin: 0;
+  padding: 32px 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--muted-foreground);
+  text-align: center;
+}
+
+/* On a narrow screen the table scrolls inside its own box, never the page. */
+.table-scroll {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+th:first-child,
+td:first-child {
+  padding-left: 0;
+}
+
+th:last-child,
+td:last-child {
+  padding-right: 0;
+}
+
+/* Action and Result shrink to their content; Detail takes the rest. */
+th:not(:last-child),
+td:not(:last-child) {
+  width: 1%;
+  white-space: nowrap;
+}
+
+code {
+  font-size: 12px;
+}
+
+.detail {
+  overflow-wrap: anywhere;
+}
+
+.ok,
+.skipped,
+.unavailable,
+.error {
+  font-weight: 600;
+}
+
+.ok {
+  color: var(--success);
+}
+
+.skipped {
+  color: var(--muted-foreground);
+}
+
+.unavailable {
+  color: var(--warning);
+}
+
+.error {
+  color: var(--destructive);
+}
+
+/* One count per state, above the table. */
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.counts li {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--card);
+  white-space: nowrap;
+}
+
+.counts:empty {
+  display: none;
+}

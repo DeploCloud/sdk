@@ -1,0 +1,44 @@
+/* On a narrow screen a table scrolls inside its own box, never the page. */
+.table-scroll {
+  margin-bottom: 24px;
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 8px 12px 8px 0;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+}
+
+th {
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
+
+td:last-child,
+th:last-child {
+  padding-inline-end: 0;
+}
+
+.state {
+  font-weight: 600;
+}
+
+.state.unknown,
+.state.paused {
+  color: var(--muted-foreground);
+}
+
+.state.up {
+  color: var(--success);
+}
+
+.state.down {
+  color: var(--destructive);
+}

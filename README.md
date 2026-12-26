@@ -220,8 +220,8 @@ one with more than 1000 options keeps the browser's list, and so does one whose 
 `keydown` you `preventDefault()`.
 `deplo-ext dev` shows the browser's fonts and lists.
 
-**Split your styles into files.** Deplo links one style sheet, the one in `ui.styles`. Write as many as you like: `build` starts from
-`src/style.css` and puts each file in place of the `@import` that names it.
+**Split your styles into files.** Deplo links one style sheet, the one in `ui.styles`. Write as many as
+you like: `build` starts from `src/style.css` and puts each file in place of the `@import` that names it.
 
 ```css
 @import "./styles/base.css";

@@ -1,0 +1,68 @@
+.form {
+  display: grid;
+  gap: 12px;
+  max-width: 480px;
+  margin-bottom: 24px;
+  background: var(--card);
+  color: var(--card-foreground);
+}
+
+.form h2 {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  gap: 4px;
+}
+
+.box,
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+button,
+input:not([type="checkbox"]) {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--input);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+}
+
+/* As Deplo draws a field, so it matches the select beside it. */
+input:not([type="checkbox"]) {
+  height: 36px;
+  border-color: transparent;
+  background: color-mix(in srgb, var(--input) 50%, var(--background));
+}
+
+button {
+  cursor: pointer;
+}
+
+.form > button {
+  justify-self: start;
+}
+
+button.primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
