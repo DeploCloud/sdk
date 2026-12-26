@@ -23,6 +23,7 @@ function fakeShell(
   const vars = new Map<string, string>();
   const classes = new Set<string>();
   const root = {
+    lang: "",
     style: { setProperty: (k: string, v: string) => vars.set(k, v), colorScheme: "" },
     classList: { toggle: (c: string, on: boolean) => (on ? classes.add(c) : classes.delete(c)) },
   };
@@ -58,6 +59,7 @@ test("connects, applies the theme and translates with a fallback to the key", as
   expect(shell.vars.get("--background")).toBe("#000");
   expect(shell.classes.has("dark")).toBe(true);
   expect(shell.root.style.colorScheme).toBe("dark");
+  expect(shell.root.lang).toBe("it");
   expect(ui.t("hello", { name: "Kevin" })).toBe("Ciao Kevin");
   expect(ui.t("plain")).toBe("{name} resta");
   expect(ui.t("missing.key")).toBe("missing.key");

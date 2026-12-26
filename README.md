@@ -194,7 +194,7 @@ ui.onTheme((theme) => console.log(theme.mode));
 
 | Member | What it is |
 | --- | --- |
-| `lang`, `brand` | The user's language; the instance's `name` and optional `logoUrl`. |
+| `lang`, `brand` | The user's language, already set on `<html>`; the instance's `name` and optional `logoUrl`. |
 | `theme` | `{ mode, vars }`, already applied: the CSS variables of Deplo's theme (`--background`, `--foreground`, `--primary`, `--border`, `--radius`, all in `THEME_VARIABLES`) on `<html>`, plus a `dark` class in dark mode. |
 | `t(key, vars?)` | The message for `key`, `{name}` filled from `vars`; the key itself when it is missing. |
 | `appId` | The app whose page opened this one through a slot, if one did. |

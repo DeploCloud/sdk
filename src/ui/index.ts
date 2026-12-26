@@ -105,6 +105,7 @@ export function defineUI(): Promise<UI> {
           return;
         }
         applyTheme(data.theme);
+        document.documentElement.lang = data.lang;
         ui = makeUI(data);
         if (data.dropdowns)
           drawDropdowns(
