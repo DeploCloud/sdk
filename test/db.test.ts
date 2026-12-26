@@ -61,6 +61,14 @@ describe("diffDbSchema", () => {
     });
   });
 
+  test("a table may be called constructor", () => {
+    const table = { columns: { id: { type: "text" as const } }, primaryKey: ["id"] };
+    const next: DbSchema = { tables: { ...clone().tables, constructor: table } };
+    expect(parseDbSchema(next).ok).toBe(true);
+    expect(diffDbSchema(v1, next)).toMatchObject({ errors: [], addedTables: ["constructor"] });
+    expect(diffDbSchema(next, next).errors).toEqual([]);
+  });
+
   test("new tables, nullable or defaulted columns and indexes are allowed", () => {
     const next = clone();
     next.tables.tags = { columns: { id: { type: "text" } }, primaryKey: ["id"] };

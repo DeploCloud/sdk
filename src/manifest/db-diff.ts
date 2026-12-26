@@ -29,7 +29,7 @@ export function diffDbSchema(old: DbSchema | null, next: DbSchema | null): DbSch
   for (const t of Object.keys(before))
     if (!Object.hasOwn(after, t)) diff.errors.push(`table "${t}" is dropped`);
   for (const [t, nt] of Object.entries(after)) {
-    const ot = before[t];
+    const ot = Object.hasOwn(before, t) ? before[t] : undefined;
     if (!ot) {
       diff.addedTables.push(t);
       continue;
