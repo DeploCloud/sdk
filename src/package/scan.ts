@@ -81,12 +81,14 @@ export function codeFinding(src: string): string | null {
     }
     return undefined;
   };
+  // After `a++` a "/" divides and a "{" opens a block.
+  const afterUpdate = () => (prev === "+" || prev === "-") && prev2 === prev;
   const braceKind = () => {
     if (classAt === open.length) return "class";
     if (prev === ":") return open.at(-1) === "object" ? "object" : "block";
     if (prev === "w:return" || prev === "w:yield") return newline ? "block" : "object";
     if (prev === ">" && prev2 === "=") return "block";
-    if ((prev === "+" || prev === "-") && prev2 === prev) return "block";
+    if (afterUpdate()) return "block";
     return BEFORE_OBJECT.has(prev) ? "object" : "block";
   };
   // `a.eval`, `a?.eval`, `{ eval: 1 }`, `{ eval() {} }` and a class's `eval() {}` name no global.
@@ -107,6 +109,7 @@ export function codeFinding(src: string): string | null {
     prev.startsWith("w:")
       ? BEFORE_REGEX.has(prev.slice(2))
       : !(
+          afterUpdate() ||
           prev === ")" ||
           prev === "]" ||
           prev === "lit" ||

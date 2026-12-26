@@ -516,6 +516,7 @@ describe("7. code", () => {
   const refusal = (dist: string) => failure(withCode(dist)).message;
 
   test("the words only in strings, comments, regexps or longer names pass", () => {
+    expect(checkPackage(withCode(`let a = n++/2; const s = "a/b eval c";`), opts).ok).toBe(true);
     const src = `#!/usr/bin/env node eval
 // eval("x"); new Function("y")
 /* import "https://example.org/x.mjs" */
@@ -554,6 +555,8 @@ const u = new URL("//example.org", import.meta.url);`;
       "class A extends B {}; { eval('1') }",
       `x = \`\${ { a: eval('1') }.a }\``,
       "x = a / 2; eval('1')",
+      "x++/1;eval('1')/2",
+      "x--/1;eval('1')/2",
       "x = /'/.test(y); eval('1')",
       `x = \`\${\`\${eval}\`}\``,
       "\\u0065val('1')",
