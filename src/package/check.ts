@@ -101,18 +101,26 @@ function checkSizes(zip: Uint8Array): Entry[] {
 /** Check 2: no traversal, no absolute paths, no symlinks, only the documented layout. */
 function checkPaths(entries: Entry[]): void {
   const seen = new Set<string>();
+  const dirs = new Set<string>();
   for (const e of entries) {
     const parts = (isDir(e) ? e.name.slice(0, -1) : e.name).split("/");
     if (
       e.name.startsWith("/") ||
       e.name.includes("\\") ||
       /^[A-Za-z]:/.test(e.name) ||
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: a control character in a name is what it refuses
+      /[\0-\x1f\x7f]/.test(e.name) ||
       parts.some((s) => s === "" || s === "." || s === "..")
     )
       throw new Failure("paths", `unsafe path "${e.name}"`);
+    // What Linux takes in one name, and in a path with room for the folder it is unpacked in.
+    if (Buffer.byteLength(e.name) > 1024 || parts.some((s) => Buffer.byteLength(s) > 255))
+      throw new Failure("paths", `"${e.name.slice(0, 100)}…" is too long a path`);
     if (e.symlink) throw new Failure("paths", `"${e.name}" is a symlink`);
     if (seen.has(e.name)) throw new Failure("paths", `"${e.name}" appears twice`);
     seen.add(e.name);
+    for (let n = isDir(e) ? parts.length : parts.length - 1; n > 0; n--)
+      dirs.add(parts.slice(0, n).join("/"));
     const top = parts.length === 1 && !isDir(e) ? TOP_FILES : TOP_DIRS;
     if (!top.includes(parts[0] as string))
       throw new Failure("paths", `"${e.name}" is outside the .depx layout`);
@@ -124,6 +132,8 @@ function checkPaths(entries: Entry[]): void {
         `"${e.name}" is not locales/<lang>.json, <lang> one of ${LOCALES.join(", ")}`,
       );
   }
+  for (const name of dirs)
+    if (seen.has(name)) throw new Failure("paths", `"${name}" is both a file and a folder`);
 }
 
 const sha256 = (b: Uint8Array) => createHash("sha256").update(b).digest("hex");

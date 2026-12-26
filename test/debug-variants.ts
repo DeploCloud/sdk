@@ -326,6 +326,18 @@ export const variants: Variant[] = [
       }),
   },
   {
+    name: "a path too long for a disk",
+    check: "paths",
+    reason: /is too long a path/,
+    files: (f) => f.set(`dist/${"a".repeat(256)}.mjs`, enc("x")),
+  },
+  {
+    name: "a file that is also a folder",
+    check: "paths",
+    reason: /"dist\/a" is both a file and a folder/,
+    files: (f) => f.set("dist/a", enc("x")).set("dist/a/b.mjs", enc("x")),
+  },
+  {
     name: "the same path twice",
     check: "paths",
     reason: /"static\/a.json" appears twice/,

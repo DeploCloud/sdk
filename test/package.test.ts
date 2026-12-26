@@ -123,6 +123,24 @@ describe("2. paths", () => {
     expect(failure(depx(files)).check).toBe("paths");
   });
 
+  test("a path no disk can hold is refused", () => {
+    for (const [name, why] of [
+      ["dist/a\0b.js", /unsafe path/],
+      ["dist/a\nb.js", /unsafe path/],
+      [`dist/${"é".repeat(128)}.js`, /too long a path/],
+      [`dist/${"a/".repeat(600)}b.js`, /too long a path/],
+    ] as const)
+      expect(failure(depx(exampleFiles().set(name, enc("x"))))).toMatchObject({
+        check: "paths",
+        message: expect.stringMatching(why),
+      });
+    const both = exampleFiles().set("dist/a", enc("x")).set("dist/a/b.js", enc("x"));
+    expect(failure(depx(both))).toMatchObject({
+      check: "paths",
+      message: '"dist/a" is both a file and a folder',
+    });
+  });
+
   test("paths run before checksums", () => {
     const files = exampleFiles();
     files.set("../evil.mjs", enc("x"));
