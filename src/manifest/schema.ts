@@ -15,13 +15,38 @@ export const SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const HOST =
   /^(?=.{1,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
 // Five fields and no seconds, so nothing runs more than once a minute.
-const CRON = /^[0-9A-Za-z*,/-]+( [0-9A-Za-z*,/-]+){4}$/;
+const CRON_FIELDS: readonly [min: number, max: number, names?: string][] = [
+  [0, 59],
+  [0, 23],
+  [1, 31],
+  [1, 12, "janfebmaraprmayjunjulaugsepoctnovdec"],
+  [0, 7, "sunmontuewedthufrisat"],
+];
 const MAX_DESTINATIONS = 5;
 const MAX_SLOT_ACTIONS = 5;
 const MAX_WEBHOOKS = 5;
 const MAX_QUOTA_MB = 100;
 const MAX_PROFILE_QUOTA_MB = 1024;
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
+
+// Read as Deplo's scheduler reads it: one it cannot read would install and never run.
+function isCron(expression: string): boolean {
+  const fields = expression.split(" ");
+  if (fields.length !== CRON_FIELDS.length) return false;
+  return CRON_FIELDS.every(([min, max, names = ""], i) =>
+    (fields[i] ?? "").split(",").every((part) => {
+      const [, from = "", to, step] = /^(\*|\w+)(?:-(\w+))?(?:\/(\d+))?$/.exec(part) ?? [];
+      if (step !== undefined && Number(step) === 0) return false;
+      if (from === "*") return to === undefined;
+      const value = (t: string) => {
+        const at = t.length === 3 ? names.indexOf(t.toLowerCase()) : -1;
+        return at >= 0 && at % 3 === 0 ? min + at / 3 : /^\d+$/.test(t) ? Number(t) : Number.NaN;
+      };
+      const [low, high] = [value(from), value(to ?? from)];
+      return low >= min && low <= high && high <= max;
+    }),
+  );
+}
 
 /** What a function's input field can name: the kinds reach "resource" covers. */
 export const RESOURCE_KINDS = ["app", "database", "project"] as const;
@@ -114,7 +139,7 @@ export const manifestSchema = z
       .array(
         z.strictObject({
           id: z.string().regex(/^[a-z0-9][a-z0-9_-]*$/),
-          cron: z.string().regex(CRON, "must be a five-field cron expression"),
+          cron: z.string().refine(isCron, "must be a five-field cron expression"),
         }),
       )
       .optional(),

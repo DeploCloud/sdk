@@ -403,6 +403,20 @@ describe("parseManifest", () => {
     }, /declared twice/);
   });
 
+  test("a cron Deplo could never run is refused", () => {
+    const cron = (value: string) => {
+      const m = exampleManifest();
+      m.schedules = [{ id: "check", cron: value }];
+      return parseManifest(m).ok;
+    };
+    for (const good of ["*/5 * * * *", "0,30 9-17 1/2 jan-Mar mon,7", "59 23 31 12 0"])
+      expect([good, cron(good)]).toEqual([good, true]);
+    for (const bad of ["60 * * * *", "* 24 * * *", "* * 0 * *", "* * * 13 *", "* * * * 8"])
+      expect([bad, cron(bad)]).toEqual([bad, false]);
+    for (const bad of ["foo * * * *", "*/0 * * * *", "5-1 * * * *", "1-2-3 * * * *", "1, * * * *"])
+      expect([bad, cron(bad)]).toEqual([bad, false]);
+  });
+
   test("limits: worker memory and timeout, storage quota", () => {
     fails((m) => {
       m.worker.memoryLimitMb = 65;
