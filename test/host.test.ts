@@ -145,6 +145,64 @@ describe("FakeHost", () => {
   });
 });
 
+describe("FakeHost keeps values as Postgres does", () => {
+  const table = "checks";
+  const rows = [
+    { id: "a", ms: 1 },
+    { id: "b", ms: 2 },
+  ];
+  const seeded = (body: () => unknown) =>
+    hostWith(
+      async () => {
+        await call("storage.insert", { table, rows });
+        return body();
+      },
+      {},
+      ["storage.read"],
+    ).run();
+  const select = (input: object = {}) =>
+    call("storage.select", { table, orderBy: [{ column: "id" }], ...input });
+
+  test("a value that is not of its column's type is BAD_INPUT, wherever it is given", async () => {
+    const insert = (row: object) =>
+      code(call("storage.insert", { table, rows: [{ id: "c" }, { id: "d", ...row }] }));
+    const answers = await seeded(async () => [
+      await insert({ ms: "many" }),
+      await insert({ ms: 1.5 }),
+      await insert({ ms: 2 ** 31 }),
+      await insert({ ok: "maybe" }),
+      await insert({ at: "yesterday-ish" }),
+      await insert({ at: 1767225600000 }),
+      await code(call("storage.update", { table, where: { id: "a" }, set: { ms: "many" } })),
+      await code(select({ where: { ms: true } })),
+      await code(call("storage.delete", { table, where: { at: { lt: "soon" } } })),
+      await select({ columns: ["id", "ms"] }),
+    ]);
+    expect(answers).toEqual([...Array(9).fill("BAD_INPUT"), rows]);
+  });
+
+  test("an update cannot empty a required column or take another row's key", async () => {
+    const update = (where: object, set: object) =>
+      code(call("storage.update", { table, where, set }));
+    const answers = await seeded(async () => [
+      await update({ id: "a" }, { ok: null }),
+      await update({ id: "a" }, { id: "b" }),
+      await update({ ms: { gt: 0 } }, { id: "c" }),
+      await update({ id: "a" }, { id: "a", ms: 1 }),
+      await select({ columns: ["id", "ms"] }),
+    ]);
+    expect(answers).toEqual(["BAD_INPUT", "CONFLICT", "CONFLICT", "ok", rows]);
+  });
+
+  test("a value comes back in its column's type", async () => {
+    const answers = await seeded(async () => {
+      await call("storage.update", { table, where: { id: "a" }, set: { ms: "7", label: 5 } });
+      return select({ columns: ["ms", "label"], where: { label: 5 } });
+    });
+    expect(answers).toEqual([{ ms: 7, label: "5" }]);
+  });
+});
+
 describe("FakeHost with the 0.14 calls", () => {
   const table = "checks";
 

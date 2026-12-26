@@ -1,4 +1,4 @@
-import type { ColumnType, DbSchema } from "../manifest/db.js";
+import type { ColumnType, DbColumn, DbSchema } from "../manifest/db.js";
 import {
   STORAGE_LIMITS,
   type StorageDeleteInput,
@@ -12,8 +12,34 @@ export type Scalar = string | number | boolean | null;
 export type Row = Record<string, Scalar>;
 type Where = NonNullable<StorageSelectInput["where"]>;
 
+const whole = (v: Scalar, max: number) => {
+  const n = typeof v === "string" && v.trim() ? Number(v) : v;
+  return typeof n === "number" && Number.isInteger(n) && Math.abs(n) <= max ? n : undefined;
+};
+
+/** The value Postgres would keep in a column of each type; undefined for one it refuses. */
+const CASTS: Record<ColumnType, (v: Exclude<Scalar, null>) => Scalar | undefined> = {
+  text: String,
+  integer: (v) => whole(v, 2 ** 31 - 1),
+  bigint: (v) => whole(v, 2 ** 63),
+  boolean: (v) => ({ true: true, false: false })[String(v)],
+  real: (v) => {
+    const n = typeof v === "string" && v.trim() ? Number(v) : v;
+    return typeof n === "number" && Number.isFinite(n) ? n : undefined;
+  },
+  // shortcut: read back as it was written, where Postgres answers in UTC as "...+00:00"; when workers compare times as text.
+  timestamptz: (v) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : undefined),
+};
+
+function cast(type: ColumnType, v: Scalar): Scalar {
+  const kept = v === null ? null : CASTS[type](v);
+  if (kept === undefined)
+    throw new DeploError("BAD_INPUT", `invalid input syntax for type ${type}: "${v}"`);
+  return kept;
+}
+
 // A timestamp compares as an instant, whatever offset it was written with.
-const comparable = (type: ColumnType | undefined, v: Scalar) =>
+const comparable = (type: ColumnType, v: Scalar) =>
   type === "timestamptz" && typeof v === "string" ? Date.parse(v) : v;
 
 /** An SQL LIKE pattern as a RegExp, without case. */
@@ -58,20 +84,22 @@ export class Tables {
       if (cond !== null && typeof cond === "object" && cond.like !== undefined)
         if (columns[c]?.type !== "text")
           throw new DeploError("BAD_INPUT", `Column "${c}" of "${name}" is not text.`);
-    return (row: Row) =>
-      Object.entries(where).every(([c, cond]) => {
-        const type = columns[c]?.type;
-        const have = comparable(type, row[c] ?? null);
-        const ops = cond !== null && typeof cond === "object" ? cond : { eq: cond };
-        return Object.entries(ops).every(([op, raw]) => {
-          if (raw === undefined) return true;
-          const want = comparable(type, raw);
+    const tests = Object.entries(where).flatMap(([c, cond]) => {
+      const { type } = columns[c] as DbColumn;
+      const ops = cond !== null && typeof cond === "object" ? cond : { eq: cond };
+      return Object.entries(ops).flatMap(([op, raw]) => {
+        if (raw === undefined) return [];
+        const want = op === "like" ? raw : comparable(type, cast(type, raw));
+        return (row: Row) => {
+          const have = comparable(type, row[c] ?? null);
           if (want === null && op === "eq") return have === null;
           if (want === null && op === "ne") return have !== null;
           // As in SQL, nothing else is true of a null.
           return have !== null && want !== null && OPS[op as keyof typeof OPS](have, want);
-        });
+        };
       });
+    });
+    return (row: Row) => tests.every((passes) => passes(row));
   }
 
   select(i: StorageSelectInput): Row[] {
@@ -82,7 +110,7 @@ export class Tables {
     ]);
     const sorted = rows.filter(this.matcher(i.table, i.where)).sort((a, b) => {
       for (const { column, direction } of order) {
-        const type = columns[column]?.type;
+        const { type } = columns[column] as DbColumn;
         const [x, y] = [comparable(type, a[column] ?? null), comparable(type, b[column] ?? null)];
         if (x === y) continue;
         // Postgres sorts a null after every value.
@@ -99,35 +127,57 @@ export class Tables {
       );
   }
 
+  /** `given` as the columns of `table` keep it. */
+  private kept(name: string, given: Row): Row {
+    const { columns } = this.table(name, Object.keys(given));
+    return Object.fromEntries(
+      Object.entries(given).map(([c, v]) => {
+        const { type, nullable } = columns[c] as DbColumn;
+        if (v === null && !nullable)
+          throw new DeploError("BAD_INPUT", `Column "${c}" of "${name}" needs a value.`);
+        return [c, cast(type, v)];
+      }),
+    );
+  }
+
+  /** Refuses two of these rows on one primary key. */
+  private distinct(name: string, rows: Row[]) {
+    const { primaryKey } = this.table(name, []);
+    if (new Set(rows.map((r) => JSON.stringify(primaryKey.map((c) => r[c])))).size < rows.length)
+      throw new DeploError("CONFLICT", `A row of "${name}" already has this primary key.`);
+  }
+
   insert(i: StorageInsertInput): { count: number } {
-    const { rows, columns, primaryKey } = this.table(i.table, i.rows.flatMap(Object.keys));
+    const { rows, columns } = this.table(i.table, i.rows.flatMap(Object.keys));
     const now = new Date().toISOString();
     const added = i.rows.map((given) =>
-      Object.fromEntries(
-        Object.entries(columns).map(([c, { default: value = null, nullable }]) => {
-          const v = Object.hasOwn(given, c) ? (given[c] ?? null) : value === "now" ? now : value;
-          if (v === null && !nullable)
-            throw new DeploError("BAD_INPUT", `Column "${c}" of "${i.table}" needs a value.`);
-          return [c, v];
-        }),
+      this.kept(
+        i.table,
+        Object.fromEntries(
+          Object.entries(columns).map(([c, { type, default: value = null }]) => [
+            c,
+            Object.hasOwn(given, c)
+              ? (given[c] ?? null)
+              : type === "timestamptz" && value === "now"
+                ? now
+                : value,
+          ]),
+        ),
       ),
     );
-    const id = (r: Row) => JSON.stringify(primaryKey.map((c) => r[c]));
-    const taken = new Set(rows.map(id));
-    for (const r of added) {
-      if (taken.has(id(r)))
-        throw new DeploError("CONFLICT", `A row of "${i.table}" already has this primary key.`);
-      taken.add(id(r));
-    }
+    this.distinct(i.table, [...rows, ...added]);
     rows.push(...added);
     return { count: added.length };
   }
 
   update(i: StorageUpdateInput): { count: number } {
-    const { rows } = this.table(i.table, Object.keys(i.set));
-    const found = rows.filter(this.matcher(i.table, i.where));
-    for (const r of found) Object.assign(r, i.set);
-    return { count: found.length };
+    const { rows } = this.table(i.table, []);
+    const set = this.kept(i.table, i.set);
+    const match = this.matcher(i.table, i.where);
+    const next = rows.map((r) => (match(r) ? { ...r, ...set } : r));
+    this.distinct(i.table, next);
+    this.rows.set(i.table, next);
+    return { count: next.filter((r, at) => r !== rows[at]).length };
   }
 
   delete(i: StorageDeleteInput): { count: number } {
