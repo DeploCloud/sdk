@@ -438,9 +438,7 @@ on Slack, shows a badge on each app and has a page, six languages and tests (`te
 Try it with `deplo-ext dev`.
 
 `examples/debug` declares the whole catalog and calls every action from its worker, with a page
-that shows the report.
-
-`examples/<slug>/<slug>-<version>.depx` is each one packed.
+that shows the report. `examples/debug/debug-0.9.0.depx` is it packed.
 
 ## Development
 
