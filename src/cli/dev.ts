@@ -76,9 +76,11 @@ export async function dev(
     host.settings = data.settings ?? {};
     host.answers = data.answers ?? {};
     const declared = JSON.stringify(tables());
-    if (declared !== schema)
-      console.warn("db/schema.json changed: restart deplo-ext dev to use the new tables.");
-    schema = declared;
+    if (declared !== schema) {
+      host.declare(tables());
+      console.warn("db/schema.json changed: its tables start again, empty.");
+      schema = declared;
+    }
     const at = changedAt(root);
     if (at === built) return;
     host.manifest = readManifest(root);

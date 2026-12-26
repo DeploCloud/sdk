@@ -78,7 +78,7 @@ export class FakeHost {
   settings: Record<string, string>;
   answers: Answers;
   manifest: Manifest;
-  private readonly tables;
+  private tables = new Tables(undefined);
   private readonly send;
   private queue: Promise<unknown> = Promise.resolve();
   /** The bytes of storage the run has read. */
@@ -87,14 +87,20 @@ export class FakeHost {
   constructor(o: HostOptions) {
     const m = parseManifest(o.manifest);
     if (!m.ok) throw new Error(`manifest.json is invalid:\n  ${m.errors.join("\n  ")}`);
-    const db = o.db === undefined ? null : parseDbSchema(o.db);
-    if (db && !db.ok) throw new Error(`db/schema.json is invalid:\n  ${db.errors.join("\n  ")}`);
     this.manifest = m.manifest;
-    this.tables = new Tables(db?.schema);
+    this.declare(o.db);
     this.worker = (o.worker ?? {}) as FakeHost["worker"];
     this.settings = o.settings ?? {};
     this.answers = o.answers ?? {};
     this.send = o.fetch;
+  }
+
+  /** Takes the tables of a db/schema.json, parsed: they start empty. */
+  declare(db: unknown): void {
+    const read = db === undefined ? null : parseDbSchema(db);
+    if (read && !read.ok)
+      throw new Error(`db/schema.json is invalid:\n  ${read.errors.join("\n  ")}`);
+    this.tables = new Tables(read?.schema);
   }
 
   /** A click: runs one of the manifest's actions as a person, who holds all its permissions unless `caller` says. */

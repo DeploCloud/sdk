@@ -1,5 +1,5 @@
 import { afterAll, expect, setDefaultTimeout, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { init } from "../src/cli/commands.js";
@@ -78,8 +78,25 @@ export const webhooks = {
       },
     });
 
-    writeFileSync(worker, readFileSync(worker, "utf8").replace('"ok"', '"changed"'));
-    expect(await (await run()).json()).toMatchObject({ result: { value: "changed" } });
+    writeFileSync(
+      manifest,
+      JSON.stringify({ ...m, permissions: [...m.permissions, "storage.read", "storage.write"] }),
+    );
+    mkdirSync(join(root, "db"), { recursive: true });
+    writeFileSync(
+      join(root, "db/schema.json"),
+      JSON.stringify({
+        tables: { notes: { columns: { id: { type: "text" } }, primaryKey: ["id"] } },
+      }),
+    );
+    writeFileSync(
+      worker,
+      readFileSync(worker, "utf8").replace(
+        '"ok"',
+        '__deplo.call("storage.insert", { table: "notes", rows: [{ id: "a" }] })',
+      ),
+    );
+    expect(await (await run()).json()).toMatchObject({ result: { ok: true, value: { count: 1 } } });
   } finally {
     close();
   }
