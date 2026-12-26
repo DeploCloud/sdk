@@ -32,6 +32,9 @@ export const INSTANCE_ACTIONS = [
   "apps.move_server",
   "ip.pool.read",
   "ip.pool.set",
+  "ip.subnets.read",
+  "ip.subnets.set",
+  "ip.subnets.remove",
   "ip.assign",
   "ip.release",
   "ip.history",
@@ -162,12 +165,28 @@ export const instanceInputs = {
   /** Resolves as soon as it starts: follow it with apps.read. */
   "apps.move_server": z.strictObject({ ...app, ...server }),
   "ip.pool.read": z.strictObject(server),
-  /** null takes the address out of the pool. */
+  /** null takes the address out of the pool; inside a subnet, it is left out of it. */
   "ip.pool.set": z.strictObject({
     ...server,
     address: ip,
     kind: z.enum(["shared", "dedicated"]).nullable(),
   }),
+  "ip.subnets.read": z.strictObject(server),
+  /**
+   * Adds the subnet, or changes the use of one the server has. `dedicated` gives its addresses out one by
+   * one, `team` keeps them all for `teamId`, or for nobody yet without it. A subnet with an address somebody
+   * holds changes neither use nor team.
+   */
+  "ip.subnets.set": z
+    .strictObject({
+      ...server,
+      cidr: z.union([z.cidrv4(), z.cidrv6()]),
+      use: z.enum(["shared", "dedicated", "team"]),
+      teamId: id.optional(),
+    })
+    .refine((v) => !v.teamId || v.use === "team", "teamId goes with the use team"),
+  /** Refused while somebody holds one of its addresses. */
+  "ip.subnets.remove": z.strictObject({ ...server, cidr: z.union([z.cidrv4(), z.cidrv6()]) }),
   /** With `appId`, only that App publishes on it and leaves from it. */
   "ip.assign": z.strictObject({
     ...server,
@@ -315,6 +334,8 @@ export interface PoolAddress {
   onServer: boolean;
   /** The server goes out from it, and so does every team with no address of its own there. */
   usual: boolean;
+  /** The subnet it is in, as `ip.subnets.read` names it. Of a dedicated one, some free addresses come too, that the server takes when they are given. */
+  subnet: string | null;
   holder: {
     assignmentId: string;
     teamId: string;
@@ -323,6 +344,21 @@ export interface PoolAddress {
     appName: string | null;
     assignedAt: string;
   } | null;
+}
+
+export interface IpSubnet {
+  /** Without host bits: `203.0.113.0/29`. */
+  cidr: string;
+  family: "ipv4" | "ipv6";
+  use: "shared" | "dedicated" | "team";
+  /** Whose it is, with the use `team`: null while it waits for one. Its Apps take the addresses they need. */
+  team: { id: string; name: string } | null;
+  /** Never given: at first the network, the gateway and the broadcast, when the server itself is in the subnet. */
+  leftOut: string[];
+  /** Addresses that can be given, less those left out; null past 2^32. */
+  size: number | null;
+  held: number;
+  nextFree: string | null;
 }
 
 export interface IpAssignment {
@@ -558,6 +594,9 @@ export interface InstanceOutputs {
   "apps.move_server": Accepted;
   "ip.pool.read": PoolAddress[];
   "ip.pool.set": null;
+  "ip.subnets.read": IpSubnet[];
+  "ip.subnets.set": null;
+  "ip.subnets.remove": null;
   "ip.assign": Accepted & { assignmentId: string };
   "ip.release": Accepted;
   /** Newest first, the last 200 only: older ones are left out with no sign. */

@@ -54,6 +54,7 @@ export {
   type InstanceTemplate,
   type InstanceUser,
   type IpAssignment,
+  type IpSubnet,
   instanceInputs,
   type PoolAddress,
   PROFILES,

@@ -416,6 +416,9 @@ permission with `reach: "instance"`. The page lives outside every team, and a sl
 | `apps.move_server` | `{ appId, serverId }` | `{ accepted: true }` |
 | `ip.pool.read` | `{ serverId }` | `PoolAddress[]` |
 | `ip.pool.set` | `{ serverId, address, kind }`, `kind` is `shared`, `dedicated` or `null` for out of the pool | `null` |
+| `ip.subnets.read` | `{ serverId }` | `IpSubnet[]` |
+| `ip.subnets.set` | `{ serverId, cidr, use, teamId? }`, `use` is `shared`, `dedicated` (one address at a time) or `team` (all of it for one team) | `null` |
+| `ip.subnets.remove` | `{ serverId, cidr }` | `null` |
 | `ip.assign` | `{ serverId, address, teamId, appId?, billingClientRef? }` | `{ accepted: true, assignmentId }` |
 | `ip.release` | `{ assignmentId }` | `{ accepted: true }` |
 | `ip.history` | `{ serverId?, address? }`, at least one | `IpAssignment[]`, newest first, the last 200 only |

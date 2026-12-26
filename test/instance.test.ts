@@ -61,7 +61,7 @@ describe("instance actions", () => {
     instanceInputs[action].safeParse(input).success;
 
   test("every instance action has an input schema", () => {
-    expect(INSTANCE_ACTIONS).toHaveLength(35);
+    expect(INSTANCE_ACTIONS).toHaveLength(38);
     expect(Object.keys(instanceInputs).sort()).toEqual([...INSTANCE_ACTIONS].sort());
     const typed: (o: InstanceOutputs) => Record<InstanceAction, unknown> = (o) => o;
     expect(typed).toBeFunction();
@@ -103,6 +103,9 @@ describe("instance actions", () => {
     "apps.move_server": { appId: "a", serverId: "s" },
     "ip.pool.read": { serverId: "s" },
     "ip.pool.set": { serverId: "s", address: "2001:db8::1", kind: null },
+    "ip.subnets.read": { serverId: "s" },
+    "ip.subnets.set": { serverId: "s", cidr: "192.0.2.0/29", use: "team", teamId: "t" },
+    "ip.subnets.remove": { serverId: "s", cidr: "2001:db8::/64" },
     "ip.assign": { serverId: "s", address: "192.0.2.1", teamId: "t", billingClientRef: "42" },
     "ip.release": { assignmentId: "i" },
     "ip.history": { address: "192.0.2.1" },
@@ -159,6 +162,8 @@ describe("instance actions", () => {
       ["apps.provision_template", { teamId: "t", templateSlug: "n8n", inputs: { key: "v" } }],
       ["ip.pool.set", { serverId: "s", address: "example.com", kind: "shared" }],
       ["ip.pool.set", { serverId: "s", address: "192.0.2.1", kind: "egress" }],
+      ["ip.subnets.set", { serverId: "s", cidr: "192.0.2.1", use: "shared" }],
+      ["ip.subnets.set", { serverId: "s", cidr: "192.0.2.0/29", use: "dedicated", teamId: "t" }],
       ["ip.history", {}],
       ["instance.teams.read", { limit: 201 }],
       ["abuse.search", { ip: "192.0.2.1", at: "yesterday", windowMinutes: 10 }],
