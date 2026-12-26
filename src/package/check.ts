@@ -417,9 +417,16 @@ const plain = (t: string) =>
     return code <= 0x10ffff ? String.fromCodePoint(code) : ref;
   });
 
+/** The same of CSS: `u\72l(` is `url(`, `@\69mport` is `@import`. */
+const unescapeCss = (t: string) =>
+  t.replace(/\\(?:([0-9a-f]{1,6})\s?|([^\n]))/gi, (ref, hex, char) => {
+    const code = hex ? Number.parseInt(hex, 16) : 0;
+    return hex ? (code <= 0x10ffff ? String.fromCodePoint(code) : ref) : char;
+  });
+
 /** What makes an SVG active: a script, an event handler, foreignObject or an external link. */
 function svgActive(s: string): string | null {
-  const lower = plain(s).toLowerCase();
+  const lower = unescapeCss(plain(s)).toLowerCase();
   // Entity and default-attribute declarations could add any of the below out of sight.
   if (lower.includes("<!entity") || lower.includes("<!attlist"))
     return "an <!ENTITY> or <!ATTLIST> declaration";
