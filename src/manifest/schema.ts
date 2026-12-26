@@ -169,6 +169,8 @@ export const manifestSchema = z
               title: text,
               /** Outside every team, for the people holding a permission of reach "instance". */
               area: z.literal("instance").optional(),
+              /** Its own icon in the menu; without one it takes the extension's. */
+              icon: inside("static").optional(),
             }),
           )
           .optional(),

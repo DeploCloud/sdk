@@ -24,6 +24,9 @@ without it, so a server that only checks packages never installs its native bina
 | `@deplocloud/sdk/test` | `FakeHost`, a stand-in for Deplo that runs your worker in a test. |
 | `deplo-ext` (bin) | The command below. |
 
+**New in 0.15.0:** `icon` on a page of `ui.pages`, an SVG in `static/` for its entry in the menu. Without
+one the page takes `ui.icon`.
+
 **New in 0.14.0:** `sync` and `public` webhooks, instance pages, `profile`, `like`, the `Caller` of a
 function, `ui.query`, `ui.download` and `ui.open`. Set `compat.deploMin` to a Deplo release that has what
 you use: an older one refuses the new manifest fields, but not the rest, which fails only when it runs

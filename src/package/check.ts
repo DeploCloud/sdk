@@ -248,7 +248,13 @@ function checkManifest(files: Map<string, Uint8Array>, deploVersion: string | nu
       "manifest",
       m.worker ? "worker is declared but worker/ is empty" : "worker/ needs a worker section",
     );
-  for (const path of [m.ui?.entry, m.ui?.styles, m.ui?.icon, m.worker?.entry])
+  for (const path of [
+    m.ui?.entry,
+    m.ui?.styles,
+    m.ui?.icon,
+    ...(m.ui?.pages ?? []).map((p) => p.icon),
+    m.worker?.entry,
+  ])
     if (path && !files.has(path))
       throw new Failure("manifest", `"${path}" is declared but not in the package`);
   checkDbSchema(files);

@@ -326,6 +326,11 @@ describe("5. manifest", () => {
     expect(failure(depx(files)).message).toBe(
       '"static/icon.svg" is declared but not in the package',
     );
+    const own = exampleManifest();
+    Object.assign(own.ui.pages[0] as object, { icon: "static/overview.svg" });
+    expect(failure(depx(exampleFiles(own))).message).toBe(
+      '"static/overview.svg" is declared but not in the package',
+    );
   });
 
   test("invalid JSON is refused", () => {

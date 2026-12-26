@@ -356,6 +356,7 @@ describe("the debug extension keeps up with the SDK", () => {
       ".webhooks[].sync",
       ".webhooks[].public",
       ".ui.pages[].area",
+      ".ui.pages[].icon",
       ".provides",
     ]);
     expect(variants.some((v) => v.name === "provides")).toBe(true);
