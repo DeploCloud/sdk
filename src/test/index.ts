@@ -269,7 +269,10 @@ export class FakeHost {
     const bytes = new Uint8Array(await res.arrayBuffer());
     return {
       status: res.status,
-      headers: Object.fromEntries(res.headers),
+      // Iterating yields each set-cookie apart: only get() joins them, as Deplo does.
+      headers: Object.fromEntries(
+        [...res.headers.keys()].map((n) => [n, res.headers.get(n) as string]),
+      ),
       body: new TextDecoder().decode(bytes.subarray(0, FETCH_LIMITS.responseBytes)),
       truncated: bytes.length > FETCH_LIMITS.responseBytes,
     } satisfies FetchResponse;

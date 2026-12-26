@@ -65,6 +65,19 @@ describe("FakeHost", () => {
     expect(await code(run())).toBe("NOT_FOUND");
   });
 
+  test("a header the server repeats comes back joined, cookies included", async () => {
+    const { run } = hostWith(() => call("net.fetch", { url: "https://hooks.slack.com/" }), {
+      fetch: (async () =>
+        new Response("", {
+          headers: [
+            ["set-cookie", "a=1"],
+            ["set-cookie", "b=2"],
+          ],
+        })) as unknown as typeof fetch,
+    });
+    expect(await run()).toMatchObject({ headers: { "set-cookie": "a=1, b=2" } });
+  });
+
   test("keeps badges and toasts, and a toast needs a click", async () => {
     const { host, run } = hostWith(
       async () => {
