@@ -25,6 +25,7 @@ const CRON_FIELDS: readonly [min: number, max: number, names?: string][] = [
 const MAX_DESTINATIONS = 5;
 const MAX_SLOT_ACTIONS = 5;
 const MAX_WEBHOOKS = 5;
+const MAX_SCHEDULES = 10;
 const MAX_QUOTA_MB = 100;
 const MAX_PROFILE_QUOTA_MB = 1024;
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_]*$/;
@@ -142,6 +143,7 @@ export const manifestSchema = z
           cron: z.string().refine(isCron, "must be a five-field cron expression"),
         }),
       )
+      .max(MAX_SCHEDULES)
       .optional(),
     webhooks: z
       .array(

@@ -391,6 +391,16 @@ describe("parseManifest", () => {
     });
   });
 
+  test("at most ten schedules", () => {
+    const m = exampleManifest();
+    const some = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `s${i}`, cron: "* * * * *" }));
+    m.schedules = some(10);
+    expect(parseManifest(m).ok).toBe(true);
+    m.schedules = some(11);
+    expect(parseManifest(m).ok).toBe(false);
+  });
+
   test("schedules need cron, five fields and unique ids", () => {
     fails((m) => {
       m.permissions = m.permissions.filter((p) => p !== "cron");
