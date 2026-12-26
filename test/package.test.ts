@@ -511,6 +511,14 @@ describe("6. static", () => {
   });
 });
 
+test("an external link in an SVG is found behind letters that grow in lower case", () => {
+  const svg = `<svg><title>${"İ".repeat(300)}</title><style>a{fill:url(https://x.example/y)}</style>${" ".repeat(300)}#</svg>`;
+  expect(failure(depx(exampleFiles().set("static/icon.svg", enc(svg))))).toMatchObject({
+    check: "static",
+    message: expect.stringMatching(/an external link/),
+  });
+});
+
 describe("7. code", () => {
   const withCode = (dist: string, worker = "export function check() { return 1; }\n") => {
     const files = exampleFiles();

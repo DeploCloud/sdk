@@ -408,7 +408,7 @@ function svgActive(s: string): string | null {
     return "an <!ENTITY> or <!ATTLIST> declaration";
   if (lower.includes("@import")) return "an external link (@import)";
   for (let at = lower.indexOf("url("); at >= 0; at = lower.indexOf("url(", at + 4))
-    if (external(s.slice(at + 4, at + 260).split(")")[0] as string))
+    if (external(lower.slice(at + 4, at + 260).split(")")[0] as string))
       return "an external link (url())";
   // One linear pass over the tags; attribute values are read whole, so a ">" in one is no end.
   const name = (at: number) => {
