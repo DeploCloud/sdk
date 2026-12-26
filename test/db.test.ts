@@ -48,6 +48,16 @@ describe("db/schema.json", () => {
       expect(r.ok).toBe(false);
     }
   });
+
+  test("refuses a key or an index Postgres could not make", () => {
+    const names = Array.from({ length: 33 }, (_, i) => `c${i}`);
+    const columns = Object.fromEntries(names.map((n) => [n, { type: "text" }]));
+    for (const t of [
+      { columns, primaryKey: names },
+      { columns, primaryKey: ["c0"], indexes: [names] },
+    ])
+      expect(parseDbSchema({ tables: { t } }).ok).toBe(false);
+  });
 });
 
 describe("diffDbSchema", () => {

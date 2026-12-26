@@ -59,9 +59,11 @@ export async function dev(
   root: string,
   port: number,
 ): Promise<{ url: string; host: FakeHost; close(): void }> {
+  const tables = () => json(join(root, "db/schema.json"));
+  let schema = JSON.stringify(tables());
   const host = new FakeHost({
     manifest: readManifest(root),
-    db: json(join(root, "db/schema.json")),
+    db: tables(),
     fetch: globalThis.fetch,
   });
   let built = 0;
@@ -73,6 +75,10 @@ export async function dev(
     };
     host.settings = data.settings ?? {};
     host.answers = data.answers ?? {};
+    const declared = JSON.stringify(tables());
+    if (declared !== schema)
+      console.warn("db/schema.json changed: restart deplo-ext dev to use the new tables.");
+    schema = declared;
     const at = changedAt(root);
     if (at === built) return;
     host.manifest = readManifest(root);

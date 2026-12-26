@@ -410,9 +410,16 @@ const external = (target: string) => {
 const space = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r";
 const local = (name: string) => name.slice(name.lastIndexOf(":") + 1).toLowerCase();
 
+/** A browser reads `&#117;rl(` as `url(`: so do the checks below. */
+const plain = (t: string) =>
+  t.replace(/&#(?:x([0-9a-f]{1,6})|([0-9]{1,7}));/gi, (ref, hex, dec) => {
+    const code = hex ? Number.parseInt(hex, 16) : Number(dec);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : ref;
+  });
+
 /** What makes an SVG active: a script, an event handler, foreignObject or an external link. */
 function svgActive(s: string): string | null {
-  const lower = s.toLowerCase();
+  const lower = plain(s).toLowerCase();
   // Entity and default-attribute declarations could add any of the below out of sight.
   if (lower.includes("<!entity") || lower.includes("<!attlist"))
     return "an <!ENTITY> or <!ATTLIST> declaration";
@@ -456,7 +463,7 @@ function svgActive(s: string): string | null {
         i = quote ? end + 1 : end;
       }
       if (local(attr).startsWith("on")) return `an event handler (${attr})`;
-      if (local(attr) === "href" && external(value)) return `an external link (${attr})`;
+      if (local(attr) === "href" && external(plain(value))) return `an external link (${attr})`;
     }
   }
   return null;

@@ -492,6 +492,7 @@ describe("6. static", () => {
       "<svg><a href='javascript:alert(1)'/></svg>",
       "<svg><a HREF=//example.org/></svg>",
       "<svg style='background: URL(\"https://example.org/x.png\")'/>",
+      "<svg style='background: &#117;&#x72;l(https://example.org/x.png)'/>",
     ])
       expect(failure(withStatic({ "static/icon.svg": svg })).message).toMatch(
         /is an SVG with an external link/,

@@ -2,6 +2,8 @@ import * as z from "zod";
 
 /** The limits of db/schema.json in v1: starting numbers, revisited with real data. */
 export const DB_LIMITS = { tables: 32, columns: 64, indexes: 8 } as const;
+// What Postgres takes in one key or index.
+const KEY_COLUMNS = 32;
 
 export const DB_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 /** Deplo puts its own key-value table, behind storage.read and storage.write, in every schema. */
@@ -46,8 +48,8 @@ const column = z
 const table = z
   .strictObject({
     columns: z.record(z.string(), column),
-    primaryKey: z.array(z.string()).min(1),
-    indexes: z.array(z.array(z.string()).min(1)).max(DB_LIMITS.indexes).optional(),
+    primaryKey: z.array(z.string()).min(1).max(KEY_COLUMNS),
+    indexes: z.array(z.array(z.string()).min(1).max(KEY_COLUMNS)).max(DB_LIMITS.indexes).optional(),
   })
   .superRefine((t, ctx) => {
     const issue = (message: string, path: PropertyKey[]) =>
