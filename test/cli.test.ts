@@ -39,6 +39,16 @@ test("a worker-only project packs without dist/", async () => {
   });
 });
 
+test("build writes the styles where the manifest puts them, folder included", async () => {
+  init(cwd, "nested-css", true, false, "0.4.0");
+  const root = join(cwd, "nested-css");
+  const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
+  manifest.ui.styles = "dist/css/style.css";
+  writeFileSync(join(root, "manifest.json"), JSON.stringify(manifest));
+  await buildProject(root);
+  expect(packProject(root).result.ok).toBe(true);
+});
+
 describe("deplo-ext sign", () => {
   const cli = new URL("../src/cli/index.ts", import.meta.url).pathname;
   const run = (...args: string[]) => {

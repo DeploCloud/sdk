@@ -86,6 +86,7 @@ export async function buildProject(root: string): Promise<string> {
     await bundle(join(root, "src/ui.ts"), m.ui.entry, "browser", root);
     built.push(m.ui.entry);
     if (m.ui.styles) {
+      mkdirSync(dirname(join(root, m.ui.styles)), { recursive: true });
       writeFileSync(join(root, m.ui.styles), readFileSync(join(root, "src/style.css")));
       built.push(m.ui.styles);
     }
