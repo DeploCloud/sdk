@@ -1,5 +1,7 @@
 import type { DropdownMessage } from "./protocol.js";
 
+// Deplo refuses a longer list, and the select would never open.
+const MAX_OPTIONS = 1000;
 const OPENING_KEYS = new Set([" ", "Enter", "ArrowUp", "ArrowDown"]);
 
 const groupOf = (option: HTMLOptionElement) =>
@@ -28,9 +30,10 @@ export function drawDropdowns(
     if ("key" in event) {
       if (!OPENING_KEYS.has(event.key) || event.ctrlKey || event.metaKey) return;
     } else if (event.button !== 0) return;
+    const options = [...select.options].filter((o) => !o.hidden);
+    if (options.length > MAX_OPTIONS) return;
     event.preventDefault();
 
-    const options = [...select.options].filter((o) => !o.hidden);
     const { x, y, width, height } = select.getBoundingClientRect();
     const picked = await open({
       options: options.map((o) => {

@@ -212,8 +212,9 @@ offers a button once it is ready. They throw a `DeploError` when refused, and De
 on the text and the controls, its mono on `code`, `kbd`, `pre` and `samp` (also as `--font-sans` and
 `--font-mono`), and its look on `<select>`. Whatever `ui.styles` sets wins. After `defineUI()` a plain
 `<select>` also opens Deplo's own dropdown, drawn by the panel over the page: `value`, `input`,
-`change`, `<optgroup>`, `disabled` and `hidden` work as usual. A `multiple` one, or one with a `size`,
-keeps the browser's list, and so does one whose `mousedown` and `keydown` you `preventDefault()`.
+`change`, `<optgroup>`, `disabled` and `hidden` work as usual. A `multiple` one, one with a `size` or
+one with more than 1000 options keeps the browser's list, and so does one whose `mousedown` and
+`keydown` you `preventDefault()`.
 `deplo-ext dev` shows the browser's fonts and lists.
 
 The frame allows scripts only: a `<form>` cannot submit, so handle the button's click, and the page

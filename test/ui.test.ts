@@ -308,6 +308,7 @@ test("a select opens Deplo's dropdown and takes what was picked there", async ()
     ["mousedown", fakeSelect({ multiple: true }).select, { button: 0 }],
     ["mousedown", fakeSelect({ size: 4 }).select, { button: 0 }],
     ["mousedown", { tagName: "INPUT" }, { button: 0 }],
+    ["mousedown", fakeSelect({ options: Array(1001).fill({}) }).select, { button: 0 }],
   ] as const)
     expect(await fire(type, target, over)).toBe(false);
   expect(sent).toEqual([]);
