@@ -351,7 +351,8 @@ function checkStatic(files: Map<string, Uint8Array>): void {
     if (!name.startsWith("static/")) continue;
     const base = name.slice(name.lastIndexOf("/") + 1);
     const dot = base.lastIndexOf(".");
-    const magic = dot > 0 ? MAGIC[base.slice(dot + 1).toLowerCase()] : undefined;
+    const ext = dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
+    const magic = Object.hasOwn(MAGIC, ext) ? MAGIC[ext] : undefined;
     if (!magic) throw new Failure("static", `"${name}" is not ${STATIC_TYPES}`);
     const [type, matches] = magic;
     if (!matches(bytes))
@@ -410,9 +411,12 @@ const external = (target: string) => {
 const space = (c: string | undefined) => c === " " || c === "\t" || c === "\n" || c === "\r";
 const local = (name: string) => name.slice(name.lastIndexOf(":") + 1).toLowerCase();
 
-/** A browser reads `&#117;rl(` as `url(`: so do the checks below. */
+const NAMED: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+
+/** A browser reads `&#117;rl(` as `url(` and `&quot;` as a quote: so do the checks below. */
 const plain = (t: string) =>
-  t.replace(/&#(?:x([0-9a-f]{1,6})|([0-9]{1,7}));/gi, (ref, hex, dec) => {
+  t.replace(/&(?:#(?:x([0-9a-f]+)|([0-9]+))|(amp|lt|gt|quot|apos));/gi, (ref, hex, dec, name) => {
+    if (name) return NAMED[name] ?? ref;
     const code = hex ? Number.parseInt(hex, 16) : Number(dec);
     return code <= 0x10ffff ? String.fromCodePoint(code) : ref;
   });

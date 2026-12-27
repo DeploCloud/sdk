@@ -479,11 +479,17 @@ describe("6. static", () => {
   <defs><linearGradient id="g"/></defs>
   <title>a > b, not an onload="x"</title>
   <rect fill="url(#g)" data-note='onclick=" here is text' style="filter: url( '#g' )"/>
+  <path style="fill:url(&quot;#g&quot;)"/>
   <use href="#g"/><use xlink:href=" #g"/>
   <image href="data:image/png;base64,iVBORw0KGgo="/>
   <style><![CDATA[ rect { fill: url(#g) } ]]></style>
 </svg>`;
     expect(checkPackage(withStatic({ "static/icon.svg": svg }), opts).ok).toBe(true);
+  });
+
+  test("an extension named like an object's own method is refused, not a crash", () => {
+    for (const name of ["static/a.constructor", "static/a.toString"])
+      expect(failure(withStatic({ [name]: "x" })).check).toBe("static");
   });
 
   test("an SVG link to another file, even in the package, is refused", () => {
@@ -493,6 +499,8 @@ describe("6. static", () => {
       "<svg><a HREF=//example.org/></svg>",
       "<svg style='background: URL(\"https://example.org/x.png\")'/>",
       "<svg style='background: &#117;&#x72;l(https://example.org/x.png)'/>",
+      "<svg style='background: url(&quot;https://example.org/x.png&quot;)'/>",
+      "<svg style='background: &#0000000117;rl(https://example.org/x.png)'/>",
       "<svg style='background: u\\72l(https://example.org/x.png)'/>",
       "<svg><style>@\\69 mport 'https://example.org/x.css'</style></svg>",
     ])
