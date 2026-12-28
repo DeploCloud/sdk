@@ -109,6 +109,21 @@ export const variants: Variant[] = [
   manifest("a slot action on a page it lacks", /"\/nowhere" is not one of ui.pages/, (m) => {
     m.slots?.["app.sidebar"]?.actions?.push({ label: "x", page: "/nowhere" });
   }),
+  manifest("a slot that is a page, without one", /needs the page it opens/, (m) => {
+    delete m.slots?.["app.page"]?.page;
+  }),
+  manifest("more slot actions than fit", /takes at most 1 actions/, (m) => {
+    m.slots?.["app.logs"]?.actions?.push({ label: "x", page: "/" });
+  }),
+  manifest("a slot of buttons with none", /needs an action/, (m) => {
+    delete m.slots?.["overview.add"]?.actions;
+  }),
+  manifest("a slot title that does not fit", /takes at most 24 characters/, (m) => {
+    if (m.slots?.["app.page"]) m.slots["app.page"].title = "x".repeat(25);
+  }),
+  manifest("a slot action that does not fit", /takes at most 32 characters/, (m) => {
+    m.slots?.search?.actions?.push({ label: "x".repeat(33), page: "/" });
+  }),
   manifest("a duplicate webhook", /webhook "incoming" is declared twice/, (m) => {
     m.webhooks?.push({ id: "incoming", label: "Again" });
   }),

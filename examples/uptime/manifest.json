@@ -3,7 +3,7 @@
   "slug": "uptime",
   "name": "Uptime",
   "description": "Checks every minute that your apps are up, and alerts on Slack when one goes down.",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": {
     "name": "DeploCloud",
     "url": "https://deplo.build"
@@ -23,7 +23,9 @@
     "storage.write",
     "cron",
     "ui.toast",
-    "ui.slot: app.sidebar"
+    "ui.slot: app.sidebar",
+    "ui.slot: app.badge",
+    "ui.slot: app.page"
   ],
   "user_permissions": [
     {
@@ -61,7 +63,9 @@
       "title": "Uptime",
       "page": "/",
       "actions": [{ "label": "Check this app", "function": "uptime.add_check" }]
-    }
+    },
+    "app.badge": { "title": "Uptime", "page": "/" },
+    "app.page": { "title": "Uptime", "page": "/" }
   },
   "ui": {
     "entry": "dist/index.mjs",

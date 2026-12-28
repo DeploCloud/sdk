@@ -162,7 +162,7 @@ export async function dev(
         result,
         calls: host.calls,
         toasts: host.toasts.slice(shown),
-        badges: [...host.badges],
+        drawn: [...host.drawn],
       });
     }
     const file = SERVED.exec(pathname)?.[1];

@@ -14,6 +14,7 @@ import {
   parseDbSchema,
   parseManifest,
   readAction,
+  SLOT_SHAPES,
   STORAGE_CALLS,
   STORAGE_LIMITS,
   type StorageCall,
@@ -72,6 +73,8 @@ export class FakeHost {
   readonly toasts: HostCallInput<"ui.toast">[] = [];
   /** The badge on each app, by its id. */
   readonly badges = new Map<string, Badge>();
+  /** What the worker drew in every slot, by `<slot> <id of what it is on>`. */
+  readonly drawn = new Map<string, Pick<HostCallInput<"ui.slot">, "badge" | "rows" | "points">>();
   /** The key-value storage. */
   readonly storage = new Map<string, unknown>();
   worker: Record<string, Record<string, (input: unknown, caller?: Caller) => unknown> | undefined>;
@@ -224,9 +227,13 @@ export class FakeHost {
       return null;
     }
     if (action === "ui.slot") {
-      const { appId, badge } = value as HostCallInput<"ui.slot">;
-      if (badge) this.badges.set(appId, badge);
-      else this.badges.delete(appId);
+      const { slot, badge, rows, points, ...on } = value as HostCallInput<"ui.slot">;
+      const id = on[SLOT_SHAPES[slot].on as keyof typeof on] as string;
+      const drawn = badge || rows?.length || points?.length ? { badge, rows, points } : null;
+      if (drawn) this.drawn.set(`${slot} ${id}`, drawn);
+      else this.drawn.delete(`${slot} ${id}`);
+      if (slot === "app.sidebar" && badge) this.badges.set(id, badge);
+      else if (slot === "app.sidebar") this.badges.delete(id);
       return null;
     }
     if (action === "destinations.approve" && (value as { op: string }).op === "approve" && !click)

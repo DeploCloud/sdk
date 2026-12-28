@@ -78,6 +78,8 @@ export interface InitMessage {
   messages: Record<string, string>;
   /** The app whose page the person came from, when a slot opened this one. */
   appId?: string;
+  deploymentId?: string;
+  databaseId?: string;
   /** The query of the panel's address that shows the page; an older Deplo does not send it. */
   query?: Record<string, string>;
   /** This Deplo draws the list of a page's `<select>`; an older one does not say. */

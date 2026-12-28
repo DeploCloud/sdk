@@ -88,6 +88,7 @@ describe("uptime", () => {
       { text: ":red_circle: <https://shop.test|shop> is down: it is in error." },
     ]);
     expect(host.badges.get("app_shop")?.tone).toBe("error");
+    expect(host.drawn.get("app.badge app_shop")?.badge?.label).toBe("ui.state.down");
     expect((await overview()).incidents).toMatchObject([{ name: "shop", endedAt: null }]);
 
     // A deploy under way says nothing, either way.
@@ -218,6 +219,7 @@ describe("uptime", () => {
     const keys = [
       ...["name", "description", "pages./.title", "settings.slackWebhook.label"],
       ...["slots.app.sidebar.title", "slots.app.sidebar.uptime.add_check"],
+      ...["slots.app.badge.title", "slots.app.page.title"],
       ...manifest.user_permissions.map((u: { name: string }) => `permissions.${u.name}`),
       ...used,
       ...["app", "state", "since", "options", "reason", "from", "to"].map((c) => `ui.column.${c}`),

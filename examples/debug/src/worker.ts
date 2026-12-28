@@ -112,6 +112,16 @@ class Suite {
     return this.step(action, input) as Promise<unknown>;
   }
 
+  /** Draws in a slot on one of its own resources: the drawing goes away with it. */
+  draw(
+    slot: HostCallInput<"ui.slot">["slot"],
+    on: Partial<HostCallInput<"ui.slot">> | undefined,
+    more: Pick<HostCallInput<"ui.slot">, "rows" | "points"> = {},
+  ) {
+    const badge = { label: "Debug", tone: "success" } as const;
+    return this.step("ui.slot", on && { slot, badge, ...on, ...more });
+  }
+
   /** Remembers an id for the next stages and how to delete it: a run cut short still finds it. */
   async keep(key: string, id: string | undefined, action: string, input: (id: string) => object) {
     if (!id) return;
@@ -244,6 +254,7 @@ async function create(s: Suite) {
   const domainId = domain && { id: domain.id };
   await s.write("domains.write", domainId && { op: "update", ...domainId, securityHeaders: false });
   await s.write("domains.write", domainId && { op: "verify", ...domainId });
+  await s.draw("domain.badge", domain && { domainId: domain.id });
   await s.write("domains.delete", domainId);
   const password = `Debug-${tag}-9`;
   const login = await s.write(
@@ -289,13 +300,16 @@ async function configure(s: Suite) {
   // One switch for the whole panel: written back as it was found.
   const saving = await s.write("monitoring.manage", { op: "read" });
   await s.write("monitoring.manage", saving && { op: "switch", enabled: saving.saveMetrics });
-  if (appId)
-    await s.host("ui.slot", {
-      slot: "app.sidebar",
-      ...appId,
-      badge: { label: "Debug", tone: "success" },
-    });
-  else await s.step("ui.slot", undefined);
+  await s.draw("app.sidebar", appId);
+  await s.draw("app.badge", appId);
+  const at = Date.now();
+  const points = [3, 5, 4, 8, 6].map((value, i) => ({ at: at - (4 - i) * 60_000, value }));
+  await s.draw("app.monitoring", appId, { points });
+  const deployment = s.ids.deployment ? { deploymentId: s.ids.deployment } : undefined;
+  const rows = [{ label: "Suite", value: tag }];
+  await s.draw("deployment.badge", deployment);
+  await s.draw("deployment.details", deployment, { rows });
+  await s.draw("database.details", database(s), { rows });
 
   const channel = await s.write("notifications.manage", {
     op: "create",

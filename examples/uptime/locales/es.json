@@ -7,6 +7,8 @@
   "settings.slackWebhook.label": "Webhook de Slack",
   "slots.app.sidebar.title": "Uptime",
   "slots.app.sidebar.uptime.add_check": "Comprobar esta app",
+  "slots.app.badge.title": "Uptime",
+  "slots.app.page.title": "Uptime",
   "ui.intro": "Cada minuto Uptime mira cada app que añades aquí. Dos comprobaciones fallidas seguidas son una caída.",
   "ui.added": "Uptime comprueba esta app",
   "ui.paused": "Las comprobaciones están en pausa: no se mira ninguna app ni se envía ningún aviso.",

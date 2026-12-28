@@ -137,10 +137,10 @@ describe("the debug extension", () => {
       ...(manifest.ui?.pages ?? []).map((p) => `pages.${p.path}.title`),
       ...Object.keys(manifest.settings ?? {}).map((s) => `settings.${s}.label`),
       ...(manifest.webhooks ?? []).map((w) => `webhooks.${w.id}.label`),
-      "slots.app.sidebar.title",
-      ...(manifest.slots?.["app.sidebar"]?.actions ?? []).map(
-        (a) => `slots.app.sidebar.${"page" in a ? a.page : a.function}`,
-      ),
+      ...Object.entries(manifest.slots ?? {}).flatMap(([slot, s]) => [
+        `slots.${slot}.title`,
+        ...(s.actions ?? []).map((a) => `slots.${slot}.${"page" in a ? a.page : a.function}`),
+      ]),
       ...[...page.matchAll(/t\("(ui\.[^"]+)"/g)].map((m) => m[1] as string),
       ...[...page.matchAll(/"(ui\.(?:running|loading|failed|runFailed))"/g)].map(
         (m) => m[1] as string,

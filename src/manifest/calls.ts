@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { SLOTS } from "./slots.js";
+import { SLOT_SHAPES, SLOTS } from "./slots.js";
 
 // The calls that act on no Deplo resource, besides storage. Deplo's Judge checks each one:
 // settings.read against `settings`, net.fetch against the declared destinations, the ui ones
@@ -39,6 +39,10 @@ const headerValue = z
   .regex(/^[\t\x20-\x7e]*$/, "must be printable ASCII");
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 
+const SUBJECTS = ["appId", "deploymentId", "domainId", "databaseId", "serverId"] as const;
+const slotSubject = z.string().min(1).max(100).optional();
+const tone = z.enum(["neutral", "success", "warning", "error"]);
+
 export const hostInputs = {
   /** One of the settings the manifest declares; null while nobody has set it. */
   "settings.read": z.strictObject({ name: z.string().min(1).max(100) }),
@@ -67,19 +71,51 @@ export const hostInputs = {
     kind: z.enum(["success", "error", "info"]).default("info"),
   }),
   /**
-   * The badge the extension shows on one app, kept until it changes; null removes it. A label
-   * that is a key of the package's locales is shown in each person's language.
+   * What the extension shows in a slot, on the one resource the slot is about, kept until it
+   * changes: each call replaces all of it, and a null badge alone removes it. `SLOT_SHAPES` says
+   * what each slot takes. A label that is a key of the package's locales is shown in each person's
+   * language.
    */
-  "ui.slot": z.strictObject({
-    slot: z.enum(SLOTS),
-    appId: z.string().min(1).max(100),
-    badge: z
-      .strictObject({
-        label: z.string().trim().min(1).max(40),
-        tone: z.enum(["neutral", "success", "warning", "error"]).default("neutral"),
-      })
-      .nullable(),
-  }),
+  "ui.slot": z
+    .strictObject({
+      slot: z.enum(SLOTS),
+      appId: slotSubject,
+      deploymentId: slotSubject,
+      domainId: slotSubject,
+      databaseId: slotSubject,
+      serverId: slotSubject,
+      badge: z
+        .strictObject({ label: z.string().trim().min(1).max(40), tone: tone.default("neutral") })
+        .nullable(),
+      rows: z
+        .array(
+          z.strictObject({
+            label: z.string().trim().min(1).max(40),
+            value: z.string().trim().min(1).max(24),
+            tone: tone.default("neutral"),
+          }),
+        )
+        .optional(),
+      /** Oldest first; `at` in milliseconds since 1970. */
+      points: z.array(z.strictObject({ at: z.number().int(), value: z.number() })).optional(),
+    })
+    .superRefine((v, ctx) => {
+      const issue = (message: string, path: PropertyKey[]) =>
+        ctx.addIssue({ code: "custom", message, path });
+      const { on, label, rows, points } = SLOT_SHAPES[v.slot];
+      if (!on) return issue(`"${v.slot}" shows only what the manifest says`, ["slot"]);
+      if (!v[on]) issue(`"${v.slot}" needs ${on}`, [on]);
+      for (const other of SUBJECTS)
+        if (other !== on && v[other]) issue(`"${v.slot}" is about ${on}`, [other]);
+      if (v.badge && !label) issue(`"${v.slot}" has no badge`, ["badge"]);
+      // A key of the locales is not what is shown: Deplo cuts the text it stands for.
+      else if (v.badge && !v.badge.label.startsWith("ui.") && v.badge.label.length > (label ?? 0))
+        issue(`"${v.slot}" takes at most ${label} characters`, ["badge", "label"]);
+      if ((v.rows?.length ?? 0) > (rows ?? 0))
+        issue(`"${v.slot}" takes at most ${rows ?? 0} rows`, ["rows"]);
+      if ((v.points?.length ?? 0) > (points ?? 0))
+        issue(`"${v.slot}" takes at most ${points ?? 0} points`, ["points"]);
+    }),
 } as const;
 
 export interface WebhookAnswer {

@@ -9,7 +9,7 @@ import {
 import { EVENTS } from "./events.js";
 import { INSTANCE_ACTIONS, PROFILES } from "./instance.js";
 import { compareSemver, SEMVER } from "./semver.js";
-import { SLOTS } from "./slots.js";
+import { MAX_SLOT_ACTION, MAX_SLOT_TITLE, SLOT_SHAPES, SLOTS, type SlotName } from "./slots.js";
 
 export const SLUG = /^[a-z0-9][a-z0-9-]{2,47}$/;
 const HOST =
@@ -23,7 +23,6 @@ const CRON_FIELDS: readonly [min: number, max: number, names?: string][] = [
   [0, 7, "sunmontuewedthufrisat"],
 ];
 const MAX_DESTINATIONS = 5;
-const MAX_SLOT_ACTIONS = 5;
 const MAX_WEBHOOKS = 5;
 const MAX_SCHEDULES = 10;
 const MAX_QUOTA_MB = 100;
@@ -102,7 +101,6 @@ const slot = z.strictObject({
         z.strictObject({ label: text, page: pagePath, modal: z.boolean().optional() }),
       ]),
     )
-    .max(MAX_SLOT_ACTIONS)
     .optional(),
 });
 export type Slot = z.output<typeof slot>;
@@ -158,7 +156,7 @@ export const manifestSchema = z
       )
       .max(MAX_WEBHOOKS)
       .optional(),
-    slots: z.strictObject({ "app.sidebar": slot.optional() }).optional(),
+    slots: z.partialRecord(z.enum(SLOTS), slot).optional(),
     ui: z
       .strictObject({
         entry: inside("dist"),
@@ -255,6 +253,7 @@ export const manifestSchema = z
             ...at,
           ]);
       };
+      if (s) fits(name, s, (message, at) => issue(message, ["slots", name, ...at]));
       opens(s?.page, ["page"]);
       s?.actions?.forEach((a, i) => {
         if ("page" in a) opens(a.page, ["actions", i, "page"]);
@@ -305,6 +304,23 @@ export const manifestSchema = z
         ]);
     });
   });
+
+// A longer title or one action more would push Deplo's own content aside.
+function fits(name: SlotName, s: Slot, issue: (message: string, at: PropertyKey[]) => void) {
+  const { page, actions: most = 0 } = SLOT_SHAPES[name];
+  const actions = s.actions ?? [];
+  if (page && !s.page) issue("needs the page it opens", ["page"]);
+  if (actions.length > most) issue(`takes at most ${most} actions`, ["actions"]);
+  if (name === "app.sidebar") return;
+  if (!page && most && !s.actions?.length && !SLOT_SHAPES[name].label)
+    issue("needs an action", ["actions"]);
+  if (s.title.length > MAX_SLOT_TITLE)
+    issue(`takes at most ${MAX_SLOT_TITLE} characters`, ["title"]);
+  actions.forEach((a, i) => {
+    if (a.label.length > MAX_SLOT_ACTION)
+      issue(`takes at most ${MAX_SLOT_ACTION} characters`, ["actions", i, "label"]);
+  });
+}
 
 export type Manifest = z.output<typeof manifestSchema>;
 

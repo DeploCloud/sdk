@@ -26,7 +26,7 @@ export const SHELL = `<!doctype html>
 <aside>
   <label>Input, as JSON<br><textarea id="input" rows="3" cols="34">{}</textarea></label>
   <div id="runs"></div>
-  <h2>Badges</h2><pre id="badges">none</pre>
+  <h2>Slots</h2><pre id="drawn">none</pre>
   <h2>Last run</h2><pre id="log" aria-live="polite">nothing yet</pre>
 </aside>
 <script type="module">
@@ -52,7 +52,11 @@ export const SHELL = `<!doctype html>
     const lines = answer.calls.map((c) => c.action + " " + JSON.stringify(c.input) + (c.error ? "  -> " + c.error : ""));
     const toasts = answer.toasts.map((t) => "toast (" + t.kind + "): " + said(t.message));
     $("log").textContent = [kind + " " + name, ...lines, ...toasts, JSON.stringify(answer.result, null, 2)].join("\\n");
-    $("badges").textContent = answer.badges.map(([app, b]) => app + ": " + said(b.label) + " (" + b.tone + ")").join("\\n") || "none";
+    $("drawn").textContent = answer.drawn.map(([where, d]) => [
+      where + (d.badge ? ": " + said(d.badge.label) + " (" + d.badge.tone + ")" : ""),
+      ...(d.rows ?? []).map((r) => "  " + said(r.label) + ": " + said(r.value)),
+      ...(d.points?.length ? ["  " + d.points.length + " points"] : []),
+    ].join("\\n")).join("\\n") || "none";
     return answer.result;
   }
   const button = (kind, name) => {

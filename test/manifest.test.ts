@@ -257,6 +257,25 @@ describe("hostInputs", () => {
       false,
     ]);
   });
+
+  test("a slot takes only its own resource, and no more than it has room for", () => {
+    const ok = (input: object) =>
+      hostInputs["ui.slot"].safeParse({ badge: null, ...input }).success;
+    const chip = (n: number) => ({ label: "x".repeat(n) });
+    const on = { slot: "deployment.details", deploymentId: "dpl_1" };
+    const row = { label: "Size", value: "12 MB" };
+    const point = { at: 1, value: 2 };
+    expect(ok({ ...on, badge: chip(20), rows: Array(4).fill(row) })).toBe(true);
+    expect(ok({ ...on, rows: Array(5).fill(row) })).toBe(false);
+    expect(ok({ ...on, badge: chip(21) })).toBe(false);
+    expect(ok({ ...on, badge: { label: `ui.${"x".repeat(30)}` } })).toBe(true);
+    expect(ok({ ...on, appId: "prj_1" })).toBe(false);
+    expect(ok({ slot: "deployment.details", appId: "prj_1" })).toBe(false);
+    expect(ok({ ...on, points: [point] })).toBe(false);
+    expect(ok({ slot: "app.monitoring", appId: "a", points: Array(121).fill(point) })).toBe(false);
+    expect(ok({ slot: "app.page", appId: "a", badge: chip(3) })).toBe(false);
+    expect(ok({ slot: "search" })).toBe(false);
+  });
 });
 
 test("every sensitive event is an event, and the names are unique", () => {

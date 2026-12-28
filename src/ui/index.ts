@@ -43,6 +43,9 @@ export interface UI {
   readonly brand: Brand;
   /** The app whose page the person came from, when a slot opened this page. */
   readonly appId?: string;
+  /** The deployment or the database, when that is what the slot was on. */
+  readonly deploymentId?: string;
+  readonly databaseId?: string;
   /** The query of the panel's address, `?customer=u_1` as `{ customer: "u_1" }`; empty when there is none. */
   readonly query: Record<string, string>;
   /** The message for `key` in the user's language, `{name}` replaced from `vars`; the key itself when missing. */
@@ -129,12 +132,16 @@ export function defineUI(): Promise<UI> {
       brand,
       messages,
       appId,
+      deploymentId,
+      databaseId,
       query = {},
     }: InitMessage): UI & { theme: Theme } => ({
       lang,
       theme,
       brand,
       appId,
+      deploymentId,
+      databaseId,
       query,
       t: (key, vars = {}) =>
         (messages[key] ?? key).replace(/\{(\w+)\}/g, (all, name: string) =>

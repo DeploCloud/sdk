@@ -78,7 +78,16 @@ export {
   type Slot,
 } from "./schema.js";
 export { compareSemver, SEMVER } from "./semver.js";
-export { type Caller, SLOTS, type SlotName, type WebhookRequest } from "./slots.js";
+export {
+  type Caller,
+  MAX_SLOT_ACTION,
+  MAX_SLOT_TITLE,
+  SLOT_SHAPES,
+  SLOTS,
+  type SlotName,
+  type SlotShape,
+  type WebhookRequest,
+} from "./slots.js";
 export {
   STORAGE_CALLS,
   STORAGE_LIMITS,

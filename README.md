@@ -65,7 +65,7 @@ const host = new FakeHost({ manifest, worker, db, answers: { "apps.list": () => 
 await host.call("uptime.add_check", { appId: "prj_1" }); // a click; a third argument says whose, { userId, name, permissions }
 await host.schedule("check"); // or host.event(name, ids), host.webhook(id, request)
 await host.webhook("orders", { body }); // the checked answer of a webhook with "sync"
-host.calls; // every call of the last run; also host.toasts, host.badges, host.storage
+host.calls; // every call of the last run; also host.toasts, host.drawn (what each slot shows), host.storage
 ```
 
 Both check permissions, inputs and the 100 calls of a run as Deplo does, and keep the storage in
@@ -140,8 +140,30 @@ Deplo itself answers the caller with:
 | `503` | The extension is paused. It has `Retry-After`. |
 | `429` | Too many requests. It has `Retry-After`. |
 
-**Slots.** A slot draws in one of Deplo's own pages; the only one is `app.sidebar`, on an app's page.
-It needs both the `slots` entry and the `"ui.slot: app.sidebar"` permission:
+**Slots.** A slot draws in one of Deplo's own pages. Each needs both its `slots` entry and its
+`"ui.slot: <slot>"` permission. Deplo draws them all itself, within what fits there:
+
+| Slot | Where | What it holds |
+| --- | --- | --- |
+| `app.badge` | Beside the app's name, on its page and in the Overview | badge of 20 characters |
+| `app.sidebar` | A row on the app's page | badge of 40, 5 actions |
+| `app.page` | An entry of the app's menu | its `page`, required |
+| `app.settings` | An entry of the app's settings | its `page`, required |
+| `app.monitoring` | A card on the app's Monitoring | badge of 20, a line of 120 points |
+| `app.domains` | A button above the app's domains | 1 action |
+| `app.variables` | The menu that adds a variable | 2 actions |
+| `app.logs` | A button above the app's logs | 1 action |
+| `domain.badge` | Beside a domain | badge of 20 |
+| `deployment.badge` | Beside a deployment, in the lists | badge of 12 |
+| `deployment.details` | A deployment's page | badge of 20, 4 rows, 1 action |
+| `database.details` | A database's page | badge of 20, 5 rows, 2 actions |
+| `server.line` | A server's card | badge of 36 |
+| `overview.add` | The Overview's "Add" menu | 2 actions |
+| `notifications.add` | The channels a team can add | 1 action |
+| `search` | The panel's search, where the extension's pages already are | 5 actions |
+
+Titles take 24 characters and labels 32, except in `app.sidebar`. Where several extensions draw in
+one place, Deplo shows the first few and keeps the others one click away.
 
 ```json
 "slots": {
@@ -156,9 +178,10 @@ It needs both the `slots` entry and the `"ui.slot: app.sidebar"` permission:
 }
 ```
 
-A function receives `{ appId }`, and a `sensitive` one asks for a confirmation first. The page finds
-the app in `ui.appId`. Opening an app's page never runs the worker: the worker sets the badge ahead,
-with `ui.slot`.
+A function receives the id the slot is about (`{ appId }`, `{ appId, deploymentId }`,
+`{ databaseId }`, or `{}` for the last three slots), and a `sensitive` one asks for a confirmation
+first. The page finds it in `ui.appId`, `ui.deploymentId` or `ui.databaseId`. Opening one of Deplo's
+pages never runs the worker: the worker sets the badge, the rows and the points ahead, with `ui.slot`.
 
 ## Calls that act on no resource
 
@@ -167,7 +190,7 @@ with `ui.slot`.
 | `settings.read` | `{ name }`, one of the manifest's `settings` | its value, or `null` while unset. No permission needed. |
 | `net.fetch` | `{ url, method?, headers?, body? }`, HTTPS and text only | `{ status, headers, body, truncated }`. A redirect is not followed: it is the answer. |
 | `ui.toast` | `{ message, kind? }` | `null`. Only during a click: with no person it is `BAD_INPUT`. At most 5 in a run. |
-| `ui.slot` | `{ slot, appId, badge: { label, tone? } \| null }` | `null` |
+| `ui.slot` | `{ slot, <id>, badge: { label, tone? } \| null, rows?: [{ label, value, tone? }], points?: [{ at, value }] }`, where `<id>` is the `appId`, `deploymentId`, `domainId`, `databaseId` or `serverId` of the slot | `null`. Each call replaces all the slot shows there. |
 
 - `net.fetch` reaches the hosts declared with `net.fetch: <host>`, on the standard port, and the exact
   origin of the `url` setting named by `net.fetch.configurable: <setting>`. An extension of a

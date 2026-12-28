@@ -87,8 +87,14 @@ const insert = (input: StorageInsertInput) => call("storage.insert", input);
 const update = (input: StorageUpdateInput) =>
   call("storage.update", input) as Promise<{ count: number }>;
 const remove = (input: StorageDeleteInput) => call("storage.delete", input);
-const badge = (appId: string, shown: CheckRow["badge"] | null) => {
+const badge = async (appId: string, shown: CheckRow["badge"] | null) => {
   const tone = { unknown: "neutral", paused: "neutral", up: "success", down: "error" } as const;
+  // Beside the app's name only what asks for a look: an app that is up needs no word there.
+  await call("ui.slot", {
+    slot: "app.badge",
+    appId,
+    badge: shown === "down" ? { label: "ui.state.down", tone: "error" } : null,
+  } satisfies HostCallInput<"ui.slot">);
   return call("ui.slot", {
     slot: "app.sidebar",
     appId,
