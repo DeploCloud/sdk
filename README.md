@@ -89,6 +89,8 @@ limited to some folders or projects can use it on the resources it reaches:
 }
 ```
 
+- **A page needs at least one function.** Deplo shows an extension's pages to whoever may use one of
+  its functions: with no `actions`, nobody sees them.
 - `resource` names exactly one kind, `app`, `database` or `project`, and the input field that
   holds its id, a plain identifier (`^[A-Za-z][A-Za-z0-9_]*$`). It is optional.
 - Only a user permission with `reach: "resource"` takes a `resource`; a Deplo capability keeps the

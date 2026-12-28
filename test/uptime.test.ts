@@ -1,14 +1,5 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Overview } from "../examples/uptime/src/worker.js";
@@ -16,6 +7,7 @@ import * as worker from "../examples/uptime/src/worker.js";
 import { buildProject, packProject } from "../src/cli/commands.js";
 import { DeploError, FakeHost } from "../src/test/index.js";
 import { ERROR_CODES } from "../src/ui/index.js";
+import { linkSdk } from "./fixtures.js";
 
 const source = new URL("../examples/uptime/", import.meta.url).pathname;
 const read = (path: string) => JSON.parse(readFileSync(join(source, path), "utf8"));
@@ -202,13 +194,7 @@ describe("uptime", () => {
   test("builds and packs, every text in Deplo's six languages", async () => {
     const root = join(work, "uptime");
     cpSync(source, root, { recursive: true });
-    const sdk = join(root, "node_modules/@deplocloud/sdk");
-    mkdirSync(sdk, { recursive: true });
-    symlinkSync(new URL("../src", import.meta.url).pathname, join(sdk, "src"));
-    writeFileSync(
-      join(sdk, "package.json"),
-      '{"type":"module","exports":{"./ui":"./src/ui/index.ts"}}',
-    );
+    linkSdk(root);
     await buildProject(root);
     expect(packProject(root).result).toMatchObject({ ok: true });
 

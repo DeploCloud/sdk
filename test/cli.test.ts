@@ -11,8 +11,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildProject, checkFile, init, packProject } from "../src/cli/commands.js";
-import { depx } from "./fixtures.js";
+import { buildProject, checkFile, init, packProject, readManifest } from "../src/cli/commands.js";
+import { depx, linkSdk } from "./fixtures.js";
 
 // Each test starts processes or a bundler: slow on a busy machine.
 setDefaultTimeout(60_000);
@@ -22,9 +22,14 @@ afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 test("init, build and pack produce a package that passes check", async () => {
   init(cwd, "hello-world", true, true, "0.4.0");
   const root = join(cwd, "hello-world");
+  await expect(buildProject(root)).rejects.toThrow(/sdk\/ui, which is not installed/);
+  linkSdk(root);
   await buildProject(root);
   const worker = await import(join(root, "worker/index.mjs"));
   expect(worker.schedules.tick()).toBe("ok");
+  // Without a function a person may use, Deplo shows the page to nobody.
+  expect(readManifest(root).actions).toEqual({ "hello-world.hello": "view" });
+  expect(worker.functions["hello-world.hello"]()).toMatch(/^Hello/);
   expect(existsSync(join(root, "dist/style.css"))).toBe(true);
   const pkg = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   expect(pkg.devDependencies.rolldown).toMatch(/^\^1\./);
@@ -49,6 +54,7 @@ test("a worker-only project packs without dist/", async () => {
 
 test("build writes the styles where the manifest puts them, folder included", async () => {
   init(cwd, "nested-css", true, false, "0.4.0");
+  expect(readManifest(join(cwd, "nested-css")).actions).toEqual({ "nested-css.open": "view" });
   const root = join(cwd, "nested-css");
   const manifest = JSON.parse(readFileSync(join(root, "manifest.json"), "utf8"));
   manifest.ui.styles = "dist/css/style.css";

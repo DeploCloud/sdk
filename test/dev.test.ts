@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { init } from "../src/cli/commands.js";
 import { dev } from "../src/cli/dev.js";
+import { linkSdk } from "./fixtures.js";
 
 // It bundles three times: slow on a busy machine.
 setDefaultTimeout(60_000);
@@ -13,6 +14,7 @@ afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 test("dev serves the page as Deplo does, runs the worker and rebuilds it", async () => {
   init(cwd, "hello-dev", true, true, "0.4.0");
   const root = join(cwd, "hello-dev");
+  linkSdk(root);
   const { url, close } = await dev(root, 0);
   const run = (headers: Record<string, string> = { "x-deplo-dev": "1" }) =>
     fetch(`${url}/run`, {

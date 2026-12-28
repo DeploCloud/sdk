@@ -1,14 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildProject, packProject } from "../src/cli/commands.js";
@@ -28,6 +19,7 @@ import {
 import { checkPackage } from "../src/package/index.js";
 import { ERROR_CODES } from "../src/ui/protocol.js";
 import { buildVariant, refusalRules, variants } from "./debug-variants.js";
+import { linkSdk } from "./fixtures.js";
 
 const source = new URL("../examples/debug/", import.meta.url).pathname;
 const manifest: Manifest = JSON.parse(readFileSync(join(source, "manifest.json"), "utf8"));
@@ -51,14 +43,7 @@ const LANGUAGES = ["de", "en", "es", "fr", "it", "pt-BR"];
 beforeAll(async () => {
   const root = join(work, "debug");
   cpSync(source, root, { recursive: true });
-  // The page imports @deplocloud/sdk/ui: point it at this repo's source, no build needed.
-  const sdk = join(root, "node_modules/@deplocloud/sdk");
-  mkdirSync(sdk, { recursive: true });
-  symlinkSync(new URL("../src", import.meta.url).pathname, join(sdk, "src"));
-  writeFileSync(
-    join(sdk, "package.json"),
-    '{"type":"module","exports":{"./ui":"./src/ui/index.ts"}}',
-  );
+  linkSdk(root);
   await buildProject(root);
   const { path, result } = packProject(root);
   if (!result.ok) throw new Error(`the debug package fails ${result.check}: ${result.message}`);

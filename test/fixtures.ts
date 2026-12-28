@@ -1,5 +1,18 @@
+import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { checksumsFile } from "../src/package/check.js";
 import { writeZip } from "../src/package/zip.js";
+
+/** Points a project's @deplocloud/sdk/ui at this repo's source: no install and no build needed. */
+export function linkSdk(root: string): void {
+  const sdk = join(root, "node_modules/@deplocloud/sdk");
+  mkdirSync(sdk, { recursive: true });
+  symlinkSync(new URL("../src", import.meta.url).pathname, join(sdk, "src"));
+  writeFileSync(
+    join(sdk, "package.json"),
+    '{"type":"module","exports":{"./ui":"./src/ui/index.ts"}}',
+  );
+}
 
 const enc = (s: string) => new TextEncoder().encode(s);
 

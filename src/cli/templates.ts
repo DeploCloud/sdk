@@ -16,14 +16,37 @@ const title = (slug: string) =>
 
 const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
-const WORKER = `// Bundled to ES2020 and run by Deplo in QuickJS: no Node APIs, no network, no npm at runtime.
+const worker = (
+  slug: string,
+  ui: boolean,
+) => `// Bundled to ES2020 and run by Deplo in QuickJS: no Node APIs, no network, no npm at runtime.
 // Deplo runs each manifest schedule as schedules[id], so the keys match the manifest ids.
 export const schedules = {
   tick: (): string => "ok",
 };
-`;
+${
+  ui
+    ? `
+// What a page calls: each one is named, with who may use it, under "actions" in the manifest.
+export const functions = {
+  "${slug}.hello": (): string => "Hello from my extension",
+};
+`
+    : ""
+}`;
 
-const UI = `const heading = document.createElement("h1");
+const page = (slug: string, worker: boolean) =>
+  worker
+    ? `import { defineUI } from "@deplocloud/sdk/ui";
+
+const heading = document.createElement("h1");
+document.body.append(heading);
+
+defineUI().then(async (ui) => {
+  heading.textContent = await ui.call<string>("${slug}.hello");
+});
+`
+    : `const heading = document.createElement("h1");
 heading.textContent = "Hello from my extension";
 document.body.append(heading);
 `;
@@ -51,12 +74,15 @@ export function projectFiles(o: InitOptions): Record<string, string> {
     permissions: o.worker ? ["cron"] : [],
   };
   if (o.worker) manifest.schedules = [{ id: "tick", cron: "*/5 * * * *" }];
-  if (o.ui)
+  if (o.ui) {
+    // Deplo shows a page to whoever may use one of the functions: with none, to nobody.
+    manifest.actions = { [`${o.slug}.${o.worker ? "hello" : "open"}`]: "view" };
     manifest.ui = {
       entry: "dist/index.mjs",
       styles: "dist/style.css",
       pages: [{ path: "/", title: name }],
     };
+  }
   if (o.worker) manifest.worker = { entry: "worker/index.mjs", runtime: "quickjs" };
 
   const files: Record<string, string> = {
@@ -86,9 +112,9 @@ export function projectFiles(o: InitOptions): Record<string, string> {
     }),
     ".gitignore": "node_modules\ndist\nworker\n*.depx\n",
   };
-  if (o.worker) files["src/worker.ts"] = WORKER;
+  if (o.worker) files["src/worker.ts"] = worker(o.slug, o.ui);
   if (o.ui) {
-    files["src/ui.ts"] = UI;
+    files["src/ui.ts"] = page(o.slug, o.worker);
     files["src/style.css"] = STYLE;
   }
   return files;

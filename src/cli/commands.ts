@@ -65,10 +65,17 @@ async function bundle(input: string, entry: string, platform: "browser" | "neutr
       chunkFileNames: "[name]-[hash].mjs",
     },
   });
+  const own = new Set(output.map((o) => o.fileName));
   for (const o of output) {
-    const imports = o.type === "chunk" ? [...o.imports, ...o.dynamicImports] : [];
-    if (platform === "neutral" && imports.length)
-      throw new Error(`the worker imports ${imports.join(", ")}: it runs without Node or npm`);
+    const imports = (o.type === "chunk" ? [...o.imports, ...o.dynamicImports] : []).filter(
+      (i) => platform === "neutral" || !own.has(i),
+    );
+    if (imports.length)
+      throw new Error(
+        platform === "neutral"
+          ? `the worker imports ${imports.join(", ")}: it runs without Node or npm`
+          : `the page imports ${imports.join(", ")}, which is not installed`,
+      );
     const path = join(root, dirname(entry), o.fileName);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, o.type === "chunk" ? o.code : o.source);

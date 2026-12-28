@@ -11,6 +11,8 @@ if grep -l 'from "node:' dist/ui/*.js; then exit 1; fi
 cd "$dir"
 node "$cli" init smoke-test
 cd smoke-test
+mkdir -p node_modules/@deplocloud
+ln -s "$root" node_modules/@deplocloud/sdk
 node "$cli" build
 node "$cli" pack
 node "$cli" check --deplo 0.9.1
