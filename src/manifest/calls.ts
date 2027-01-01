@@ -12,6 +12,8 @@ export const FETCH_LIMITS = {
   requestBytes: 256 * 1024,
   /** UTF-8 bytes of the body read back; the rest is dropped and `truncated` is true. */
   responseBytes: 1024 * 1024,
+  /** The longest a request waits for its answer. */
+  timeoutMs: 8_000,
 } as const;
 
 // What the connection itself decides, so a worker cannot point a request elsewhere.
@@ -61,6 +63,8 @@ export const hostInputs = {
       .string()
       .refine((b) => bytes(b) <= FETCH_LIMITS.requestBytes, "is over 256 KB")
       .optional(),
+    /** Less than the usual 8 s, for a run with little time left: past it, TIMEOUT. */
+    timeoutMs: z.number().int().min(500).max(FETCH_LIMITS.timeoutMs).optional(),
   }),
   /**
    * A toast for the person whose click runs the worker; without one it is BAD_INPUT. A message

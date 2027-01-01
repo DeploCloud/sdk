@@ -192,14 +192,14 @@ pages never runs the worker: the worker sets the badge, the rows and the points 
 | Call | Input | Resolves to |
 | --- | --- | --- |
 | `settings.read` | `{ name }`, one of the manifest's `settings` | its value, or `null` while unset. No permission needed. |
-| `net.fetch` | `{ url, method?, headers?, body? }`, HTTPS and text only | `{ status, headers, body, truncated }`. A redirect is not followed: it is the answer. |
+| `net.fetch` | `{ url, method?, headers?, body?, timeoutMs? }`, HTTPS and text only | `{ status, headers, body, truncated }`. A redirect is not followed: it is the answer. |
 | `ui.toast` | `{ message, kind? }` | `null`. Only during a click: with no person it is `BAD_INPUT`. At most 5 in a run. |
 | `ui.slot` | `{ slot, <id>, badge: { label, tone? } \| null, rows?: [{ label, value, tone? }], points?: [{ at, value }] }`, where `<id>` is the `appId`, `deploymentId`, `domainId`, `databaseId` or `serverId` of the slot | `null`. Each call replaces all the slot shows there. |
 
 - `net.fetch` reaches the hosts declared with `net.fetch: <host>`, on the standard port, and the exact
   origin of the `url` setting named by `net.fetch.configurable: <setting>`. An extension of a
   [profile](#the-hosting-profile) also reaches the origins approved for `net.fetch.approved`. Sent bodies are at most
-  256 KB, answers 1 MB (`FETCH_LIMITS`).
+  256 KB, answers 1 MB, and the wait 8 s or your `timeoutMs` (`FETCH_LIMITS`).
 - A toast's `message` or a badge's `label` that is a key of `locales/` is shown in each person's
   language.
 

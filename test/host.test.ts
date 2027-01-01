@@ -86,10 +86,12 @@ describe("FakeHost", () => {
       async () => [
         await code(call("net.fetch", { url, body: "x" })),
         await code(call("net.fetch", { url, method: "POST", body: "x" })),
+        await code(call("net.fetch", { url, timeoutMs: 1500 })),
+        await code(call("net.fetch", { url, timeoutMs: 8001 })),
       ],
       { answers: { "net.fetch": { status: 200 } } },
     );
-    expect(await run()).toEqual(["BAD_INPUT", "ok"]);
+    expect(await run()).toEqual(["BAD_INPUT", "ok", "ok", "BAD_INPUT"]);
   });
 
   test("answers from a value or a function, which may refuse", async () => {
