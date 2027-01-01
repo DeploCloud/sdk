@@ -401,7 +401,7 @@ so far.
 
 ## The hosting profile
 
-`"profile": "hosting"` is for the Hosting extension, which ships signed inside Deplo: Deplo refuses
+`"profile": "hosting"` is for the Hosting extension, which a hosting Deplo downloads signed: Deplo refuses
 a package that declares it from anywhere else. Without it, `check` refuses all of this:
 
 | Field | What it opens |
