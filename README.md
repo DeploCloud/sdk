@@ -113,7 +113,9 @@ export const functions = {
 **Events.** `"events.subscribe: deployment.failed"` in `permissions` runs `events["deployment.failed"]`
 of the worker. `EVENTS` lists the names. The payload (`EventPayload`) holds only ids:
 `{ event, at, teamId, appId, serverId }`; read the rest with the actions you declare. The events in
-`SENSITIVE_EVENTS` are marked at install.
+`SENSITIVE_EVENTS` are marked at install. `app.state_changed` and `team.state_changed` say that
+an App or a team was suspended, reactivated, set to close, deleted or moved, whoever did it, your
+extension included: read how it stands now, since a deleted one is no longer there to read.
 
 **Webhooks.** Each entry of `webhooks` gets an address with a secret in it, which the admin copies
 from the extension's card; a request to it runs `webhooks[id]` with a `WebhookRequest`
@@ -427,7 +429,7 @@ permission with `reach: "instance"`. The page lives outside every team, and a sl
 | `users.activation_link` | `{ userId, send }` | `AccountLink`, or `{ sent: true, expiresAt }` with `send` |
 | `users.login_link` | `{ userId, teamId }` or `{ userId, appId }` | `AccountLink`, single use |
 | `users.export` | `{ userId, cursor? }` | `UserExport`, a page at a time until its `cursor` is `null` |
-| `teams.provision` | `{ name, ownerUserId, preset, deleteWhenEmpty }`, `preset` is `one_app` or `managed` | `{ teamId, slug }` |
+| `teams.provision` | `{ name, ownerUserId, preset, deleteWhenEmpty, serverId? }`, `preset` is `one_app` or `managed`; `serverId` is where its first App or database goes while it has room | `{ teamId, slug }` |
 | `teams.rename` | `{ teamId, name }` | `null` |
 | `teams.suspend` | `{ teamId, reason?, payUrl? }`: again while it lasts, a `payUrl` replaces the link, `null` removes it, none keeps it | `{ accepted: true }` |
 | `teams.reactivate` | `{ teamId }` | `{ accepted: true }` |

@@ -280,7 +280,9 @@ describe("hostInputs", () => {
 
 test("every sensitive event is an event, and the names are unique", () => {
   for (const e of SENSITIVE_EVENTS) expect(EVENTS).toContain(e);
-  expect(new Set(EVENTS).size).toBe(49);
+  expect(new Set(EVENTS).size).toBe(51);
+  expect(EVENTS).toContain("app.state_changed");
+  expect(EVENTS).toContain("team.state_changed");
   expect(EVENTS).toContain("team.usage_high");
   expect(EVENTS).toContain("server.ip_ports_not_moved");
   expect(SENSITIVE_EVENTS).toHaveLength(16);

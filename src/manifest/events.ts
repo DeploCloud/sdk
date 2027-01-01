@@ -1,5 +1,6 @@
 // The v1 events: Deplo translates its own alerts into these names, so an alert it renames or drops
 // inside never changes what an extension receives. Deplo's lib/extensions/events.ts holds the map.
+// The `state_changed` ones are no alert: Deplo sends them as it writes the change.
 
 /** Every event an extension can declare as `events.subscribe: <event>`. */
 export const EVENTS = [
@@ -13,6 +14,8 @@ export const EVENTS = [
   "app.restarts_paused",
   "app.out_of_memory",
   "app.security_update_available",
+  // Suspended, reactivated, closing or no longer, deleted, or moved to another team or server.
+  "app.state_changed",
   "cron.failed",
   "cron.succeeded",
   "cron.lost",
@@ -50,6 +53,8 @@ export const EVENTS = [
   "token.revoked",
   "team.two_factor_policy_changed",
   "team.ownership_changed",
+  // Suspended, reactivated, closing or no longer, or deleted, with every App in it.
+  "team.state_changed",
   "team.usage_high",
   "login.failed",
 ] as const;
