@@ -113,6 +113,8 @@ export const instanceInputs = {
     ownerUserId: id,
     preset,
     deleteWhenEmpty: z.boolean(),
+    /** Where its first App or database goes when nothing else says; Deplo picks when it has no room. */
+    serverId: id.optional(),
   }),
   "teams.rename": z.strictObject({ ...team, name }),
   /** While the suspension lasts, again with a `payUrl` replaces the link, null removes it, none keeps it. */
